@@ -68,7 +68,7 @@ function cardFace(shop, card) {
 const DEMO = `
   <section class="demo" id="demo">
     <div class="clip">
-      <video src="/demo.mp4" autoplay muted loop playsinline preload="auto" aria-label="Animation of a phone scanning a loyalty card and a stamp being added"></video>
+      <video src="/demo.mp4" autoplay muted loop playsinline preload="auto" aria-label="Animation of a loyalty card filling up with stamps"></video>
     </div>
     <div>
       <p class="eyebrow">See it in action</p>
@@ -85,28 +85,28 @@ function home({ error, values = {}, needsCode }) {
   const color = COLORS.some(([hex]) => hex === values.color) ? values.color : COLORS[0][0];
   const stamps = Number(values.stamps) >= 3 && Number(values.stamps) <= 12 ? Number(values.stamps) : 8;
   const sample = {
-    shop: { name: values.name || 'Your business', reward: values.reward || 'Your reward', color, stamps_required: stamps },
+    shop: { name: values.name || 'Your business', reward: values.reward ?? 'Free visit', color, stamps_required: stamps },
     card: { name: 'Alex', stamps: 3 },
   };
   return layout('Stampcard: loyalty cards for Apple Wallet', `
-<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a><a href="#create">Create a card</a></header>
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a><a href="#create">Create my card</a></header>
 <main class="home">
-  <section class="hero">
-    <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
-    <p class="lead">Your regulars scan once and carry your card on their phone. No app to download, no paper to lose. You add a stamp with your camera.</p>
-  </section>
-${DEMO}
-  <section class="builder" id="create">
+  <section class="hero" id="create">
+    <div class="hero-copy">
+      <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
+      <p class="lead">Regulars scan once and carry your card on their phone. You stamp it with your camera. No app, no paper, no hardware.</p>
+    </div>
     <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card)}</div>
-    <div>
-      <h2>Create your card</h2>
+    <div class="signup">
+      <h2>Make yours now. It takes a minute.</h2>
+      ${errorBox(error)}
       <form method="post" action="/shops">
         <label>Business name
-          <input name="name" required maxlength="40" autocomplete="organization" value="${esc(values.name)}">
+          <input name="name" required maxlength="40" autocomplete="organization" placeholder="Fade Room" value="${esc(values.name)}">
         </label>
         <div class="pair">
           <label>Reward
-            <input name="reward" required maxlength="40" placeholder="Free visit" value="${esc(values.reward)}">
+            <input name="reward" required maxlength="40" value="${esc(values.reward ?? 'Free visit')}">
           </label>
           <label>Visits to earn it
             <input name="stamps" type="number" inputmode="numeric" min="3" max="12" required value="${stamps}">
@@ -117,18 +117,22 @@ ${DEMO}
             <label title="${name}"><input type="radio" name="color" value="${hex}"${hex === color ? ' checked' : ''} aria-label="${name}"><span style="background:${hex}"></span></label>`).join('')}
           </div>
         </div>
-        <label>Staff PIN, 4 to 8 digits
+        <label>Choose a staff PIN, 4 to 8 digits
           <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password">
         </label>
         ${needsCode ? `<label>Invite code
           <input name="code" required autocomplete="off">
         </label>` : ''}
-        <button type="submit">Create card</button>
+        <button type="submit">Create my card</button>
       </form>
-      ${errorBox(error)}
+      <p class="hint assure">No payment details. No app for you or your clients.</p>
     </div>
   </section>
-
+${DEMO}
+  <section class="closer">
+    <h2>Your regulars are one scan away.</h2>
+    <a class="btn" href="#create">Create my card</a>
+  </section>
 </main>
 ${foot}`, { scripts: '<script src="/home.js"></script>' });
 }

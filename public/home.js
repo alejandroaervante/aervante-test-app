@@ -13,7 +13,7 @@
     var total = Math.min(12, Math.max(3, parseInt(form.stamps.value, 10) || 8));
     var filled = Math.min(3, total - 1);
     document.getElementById('card-name').textContent = form.name.value.trim() || 'Your business';
-    document.getElementById('card-reward').textContent = form.reward.value.trim() || 'Your reward';
+    document.getElementById('card-reward').textContent = form.reward.value.trim() || 'Free visit';
     document.getElementById('count').textContent = filled + '/' + total;
     card.style.setProperty('--card', form.color.value);
     card.style.setProperty('--on', readable(form.color.value));
