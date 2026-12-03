@@ -256,15 +256,21 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
     <span><b id="stat-rewards">${stats.rewards}</b>Rewards</span>
   </div>
 
-  <details class="joincode"${stats.members === 0 ? ' open' : ''}>
-    <summary>New client? Show the join code</summary>
-    <div class="qr">${joinQr}</div>
-    <p class="hint">They scan this with their phone camera to get their card. <a href="/s/${esc(shop.slug)}/poster">Print it as a poster</a></p>
-  </details>
+  <section class="addclient">
+    <h2>Add a client</h2>
+    <p class="hint">Text them your link. They tap it, enter a name and number, and the card is on their phone.</p>
+    <button type="button" id="share-join">Send the link</button>
+    <details class="joincode"${stats.members === 0 ? ' open' : ''}>
+      <summary>Or let them scan a code</summary>
+      <div class="qr">${joinQr}</div>
+      <p class="hint">They point their phone camera at this. <a href="/s/${esc(shop.slug)}/poster">Print it as a poster</a></p>
+    </details>
+  </section>
 
   <div class="viewfinder">
     <video id="video" playsinline muted></video>
-    <button type="button" id="start">Start scanning</button>
+    <button type="button" id="start">Scan a card</button>
+    <button type="button" id="stop" class="stop" hidden>Stop</button>
   </div>
   <p class="hint center" id="scan-hint">Point the camera at a client's card.</p>
   <div id="result" aria-live="polite" hidden></div>
@@ -277,19 +283,19 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
 
   ${owner ? `<section class="section" id="staff-access">
     <h2>Staff access</h2>
-    <p class="hint">${hasPin ? 'Your staff sign in on their own phone at this page with the PIN. Save a new one to change it, or save it empty to switch it off.' : 'Only you can open this page right now. Set a PIN so staff can stamp cards from their own phone.'}</p>
+    <p class="hint">${hasPin ? 'Your team shares one PIN. Each person opens this page on their own phone, enters the PIN once, and can stamp any client. Everyone sees the same clients.' : 'Right now only you can stamp cards. Set one PIN for the whole team: each person opens this page on their own phone, enters it once, and can stamp any client.'}</p>
     ${pinSaved ? '<p class="saved" role="status">Saved.</p>' : ''}
     <form method="post" action="/s/${esc(shop.slug)}/pin" class="pinform">
       <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" placeholder="${hasPin ? 'New PIN' : '4 to 8 digits'}" autocomplete="new-password" aria-label="Staff PIN">
       <button type="submit" class="secondary">${hasPin ? 'Update' : 'Set PIN'}</button>
     </form>
+    ${hasPin ? '<button type="button" id="share-staff" class="secondary sharestaff">Send the staff link</button>' : ''}
     <p class="hint owner-line">Signed in as ${esc(owner.email || owner.name)}. ${shopCount > 1 ? '<a href="/dashboard">All my cards</a> · ' : ''}<a href="/#create">Create another card</a></p>
   </section>` : ''}
 
   ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet. Clients get a web card until it is.</p>'}
-  <p class="hint share">Clients join at <a href="${esc(joinUrl)}">${esc(joinUrl.replace(/^https?:\/\//, ''))}</a></p>
 </main>`, {
-    scripts: `<script>window.SHOP = ${json({ slug: shop.slug, required: shop.stamps_required })};</script>
+    scripts: `<script>window.SHOP = ${json({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl, staffUrl: joinUrl.replace('/j/', '/s/') })};</script>
 <script src="/vendor/jsQR.js"></script>
 <script src="/staff.js"></script>`,
   });

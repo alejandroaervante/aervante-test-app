@@ -83,7 +83,10 @@
 
   // ---- Camera ----
 
+  var scanning = false;
+
   function tick() {
+    if (!scanning) return;
     if (video.readyState === video.HAVE_ENOUGH_DATA && !busy) {
       var size = Math.min(video.videoWidth, video.videoHeight, 640);
       canvas.width = canvas.height = size;
@@ -103,6 +106,16 @@
     setTimeout(tick, 160);
   }
 
+  var stopBtn = document.getElementById('stop');
+
+  function stopScanning() {
+    scanning = false;
+    if (video.srcObject) video.srcObject.getTracks().forEach(function (track) { track.stop(); });
+    video.srcObject = null;
+    startBtn.hidden = false;
+    stopBtn.hidden = true;
+  }
+
   startBtn.addEventListener('click', function () {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       hint.textContent = 'This browser cannot use the camera. Find the client by name below.';
@@ -111,10 +124,51 @@
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(function (stream) {
       video.srcObject = stream;
       startBtn.hidden = true;
+      stopBtn.hidden = false;
+      scanning = true;
       return video.play();
     }).then(tick).catch(function () {
+      stopScanning();
       hint.textContent = 'Camera access was blocked. Allow it in your browser settings, or find the client by name below.';
     });
+  });
+
+  stopBtn.addEventListener('click', stopScanning);
+  // Let go of the camera straight away when leaving the page.
+  window.addEventListener('pagehide', stopScanning);
+
+  // ---- Sending links ----
+
+  // Opens the phone's share sheet (Messages, WhatsApp...), or copies the link where there is none.
+  function shareButton(id, makeShare) {
+    var btn = document.getElementById(id);
+    if (!btn) return;
+    var label = btn.textContent;
+    btn.addEventListener('click', function () {
+      var data = makeShare();
+      if (navigator.share) {
+        navigator.share(data).catch(function () {});
+        return;
+      }
+      var done = function (text) {
+        btn.textContent = text;
+        setTimeout(function () { btn.textContent = label; }, 2200);
+      };
+      // Last resort: show the link itself so it can be copied by hand.
+      var showLink = function () { btn.textContent = data.url.replace(/^https?:\/\//, ''); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(data.url).then(function () { done('Link copied'); }, showLink);
+      } else {
+        showLink();
+      }
+    });
+  }
+
+  shareButton('share-join', function () {
+    return { title: shop.name + ' loyalty card', text: 'Get your ' + shop.name + ' loyalty card: ' + shop.reward + ' after ' + shop.required + ' visits.', url: shop.joinUrl };
+  });
+  shareButton('share-staff', function () {
+    return { title: shop.name + ' scanner', text: 'Open this to stamp cards for ' + shop.name + '. Ask me for the PIN.', url: shop.staffUrl };
   });
 
   // ---- Client list ----
@@ -125,7 +179,7 @@
       .then(function (data) {
         setStats(data.stats);
         if (data.clients.length === 0) {
-          list.replaceChildren(el('li', search.value ? 'No clients match.' : 'No clients yet. Print the QR poster to get your first.', 'hint'));
+          list.replaceChildren(el('li', search.value ? 'No clients match.' : 'No clients yet. Send someone your link to get your first.', 'hint'));
           return;
         }
         list.replaceChildren.apply(list, data.clients.map(function (c) {
