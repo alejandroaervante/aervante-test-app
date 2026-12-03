@@ -11,7 +11,9 @@ const COLORS = [
   ['#5a1a1f', 'Oxblood'], ['#b5532c', 'Clay'], ['#e9e3d6', 'Sand'], ['#f5f4f0', 'Paper'],
 ];
 
-const ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230a0a0a'/%3E%3Cpath d='M10 16.5l4.2 4.3L22 12' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+// The mark: a card with two stamps collected and one to go.
+const ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230a0a0a'/%3E%3Ccircle cx='8.5' cy='16' r='2.9' fill='%23fff'/%3E%3Ccircle cx='16' cy='16' r='2.9' fill='%23fff'/%3E%3Ccircle cx='23.5' cy='16' r='2.15' fill='none' stroke='%23fff' stroke-width='1.5'/%3E%3C/svg%3E";
+const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><circle cx="8.5" cy="16" r="2.9"/><circle cx="16" cy="16" r="2.9"/><circle class="ring" cx="23.5" cy="16" r="2.15"/></svg>';
 
 const json = (data) => JSON.stringify(data).replace(/</g, '\\u003c');
 
@@ -25,6 +27,7 @@ function layout(title, body, { scripts = '', bodyClass = '' } = {}) {
 <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
 <title>${esc(title)}</title>
 <link rel="icon" href="${ICON}">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -36,7 +39,7 @@ ${scripts}
 }
 
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
-const foot = '<footer class="foot"><a href="/">Stampcard</a></footer>';
+const foot = `<footer class="foot"><a class="mark" href="/">${LOGO}Stampcard</a></footer>`;
 
 // Two even rows once a single row would get cramped.
 const columns = (total) => (total <= 6 ? total : Math.ceil(total / 2));
@@ -61,6 +64,59 @@ function cardFace(shop, card) {
 </div>`;
 }
 
+// A stand-in QR code for the demo poster: real finder corners, made-up data.
+function fauxQr() {
+  const n = 21;
+  const finder = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([fx, fy]) => x >= fx - 1 && x < fx + 8 && y >= fy - 1 && y < fy + 8);
+  let cells = '';
+  let seed = 7;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      if (!finder(x, y) && (seed >> 16) % 2) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+    }
+  }
+  const eye = (x, y) => `<path d="M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5z" fill-rule="evenodd"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`;
+  return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges">${cells}${eye(0, 0)}${eye(n - 7, 0)}${eye(0, n - 7)}</svg>`;
+}
+
+// The three steps, played out on a phone. home.js runs the loop.
+const DEMO = `
+  <section class="demo" id="demo" data-step="1">
+    <div class="phone" aria-hidden="true">
+      <div class="screen">
+        <div class="note"><b>Fade Room</b><span id="demo-note">Stamp added</span></div>
+        <div class="scene scene-poster">
+          <small>Loyalty card</small>
+          <strong>Fade Room</strong>
+          <div class="demo-qr">${fauxQr()}</div>
+          <span>Scan to join</span>
+        </div>
+        <div class="scene scene-card">
+          <div class="card" style="--card:#0b0b0c;--on:#ffffff;--cols:5">
+            <div class="card-row"><span class="card-name">Fade Room</span><span class="card-count" id="demo-count">0/5</span></div>
+            <div class="dots" id="demo-dots">${stampDots(5, 0)}</div>
+            <div class="card-row card-foot">
+              <span><small>Member</small><span>Alex</span></span>
+              <span><small>Reward</small><span>Free cut</span></span>
+            </div>
+          </div>
+          <p class="demo-status" id="demo-status">Added to Wallet</p>
+        </div>
+        <div class="beam"></div>
+      </div>
+    </div>
+    <div>
+      <p class="eyebrow">See it in action</p>
+      <ol class="steps">
+        <li><h3>Print your code</h3><p>You get a QR poster for the counter, the mirror or the door.</p></li>
+        <li><h3>Clients add the card</h3><p>They scan it, enter a name and number, and the card is on their phone.</p></li>
+        <li><h3>Scan to stamp</h3><p>Open the scanner on any phone or tablet. When the card is full, redeem it and it starts again.</p></li>
+      </ol>
+    </div>
+  </section>
+`;
+
 function home({ error, values = {}, needsCode }) {
   const color = COLORS.some(([hex]) => hex === values.color) ? values.color : COLORS[0][0];
   const stamps = Number(values.stamps) >= 3 && Number(values.stamps) <= 12 ? Number(values.stamps) : 8;
@@ -69,13 +125,13 @@ function home({ error, values = {}, needsCode }) {
     card: { name: 'Alex', stamps: 3 },
   };
   return layout('Stampcard: loyalty cards for Apple Wallet', `
-<header class="top"><a class="mark" href="/">Stampcard</a><a href="#create">Create a card</a></header>
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a><a href="#create">Create a card</a></header>
 <main class="home">
   <section class="hero">
     <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
     <p class="lead">Your regulars scan once and carry your card on their phone. No app to download, no paper to lose. You add a stamp with your camera.</p>
   </section>
-
+${DEMO}
   <section class="builder" id="create">
     <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card)}</div>
     <div>
@@ -109,11 +165,6 @@ function home({ error, values = {}, needsCode }) {
     </div>
   </section>
 
-  <ol class="steps">
-    <li><h3>Print your code</h3><p>You get a QR poster for the counter, the mirror or the door.</p></li>
-    <li><h3>Clients add the card</h3><p>They scan it, enter a name and number, and the card is on their phone.</p></li>
-    <li><h3>Scan to stamp</h3><p>Open the scanner on any phone or tablet. When the card is full, redeem it and it starts again.</p></li>
-  </ol>
 </main>
 ${foot}`, { scripts: '<script src="/home.js"></script>' });
 }
