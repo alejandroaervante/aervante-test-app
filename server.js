@@ -39,7 +39,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     updatedForDevice: db.prepare('SELECT c.id, c.updated_at FROM cards c JOIN devices d ON d.serial = c.id WHERE d.device_id = ? AND c.updated_at > ?'),
   };
 
-  const baseUrl = (req) => (env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const baseUrl = (req) => (env.BASE_URL || env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   const qrSvg = (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
   const pinLimit = auth.limiter(5, 15 * 60 * 1000);
   const formLimit = auth.limiter(30, 60 * 1000);

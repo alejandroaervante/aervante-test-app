@@ -5,7 +5,7 @@
   "description": "Apple Wallet loyalty stamp cards for service businesses",
   "main": "server.js",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "node server.js",

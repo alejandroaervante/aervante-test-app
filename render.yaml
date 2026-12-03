@@ -1,0 +1,15 @@
+# One-click deploy on Render. The free plan has no persistent disk,
+# so shops and cards are wiped whenever the service restarts or sleeps.
+services:
+  - type: web
+    name: stampcard
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SESSION_SECRET
+        generateValue: true

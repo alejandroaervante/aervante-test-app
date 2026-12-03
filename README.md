@@ -12,7 +12,7 @@ Loyalty stamp cards for service businesses (barbers, detailers, salons) that liv
 
 ## Run it
 
-Needs Node 22.5 or newer.
+Needs Node 22.13 or newer.
 
 ```
 npm install
@@ -44,7 +44,9 @@ The `certs/` folder and `.env` are ignored by git. Never commit them.
 
 ## Deploy
 
-Any host that runs Node and gives you HTTPS and a persistent disk will do (Render, Railway, Fly.io). Set the variables from `.env.example`; `BASE_URL` must be the public HTTPS address, because Wallet only accepts live updates from HTTPS.
+Fastest: open https://render.com/deploy?repo=https://github.com/alejandroaervante/aervante-test-app/tree/claude/apple-wallet-loyalty-roadmap-13zvtk and sign in. That uses `render.yaml` and Render's free plan, which is fine for trying it out but wipes all data whenever the service restarts or goes to sleep.
+
+For real use, any host that runs Node and gives you HTTPS and a persistent disk will do (Render, Railway, Fly.io). Set the variables from `.env.example`; `BASE_URL` must be the public HTTPS address, because Wallet only accepts live updates from HTTPS.
 
 ## Known limits
 
