@@ -73,7 +73,6 @@ const DEMO = `
     <div>
       <p class="eyebrow">See it in action</p>
       <ol class="steps">
-        <li><h3>Print your code</h3><p>You get a QR poster for the counter, the mirror or the door.</p></li>
         <li><h3>Clients add the card</h3><p>They scan it, enter a name and number, and the card is on their phone.</p></li>
         <li><h3>Scan to stamp</h3><p>Open the scanner on any phone or tablet. When the card is full, redeem it and it starts again.</p></li>
       </ol>
