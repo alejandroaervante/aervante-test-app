@@ -17,6 +17,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   app.use(express.json({ limit: '10kb' }));
   app.use(express.static(path.join(__dirname, 'public')));
   app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'jsqr', 'dist')));
+  app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'inter', 'files'), { maxAge: '30d', immutable: true }));
 
   const q = {
     shopBySlug: db.prepare('SELECT * FROM shops WHERE slug = ?'),
@@ -86,7 +87,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     const fail = (error) => res.status(400).send(views.home({ error, values: { name, reward, stamps: b.stamps, color }, needsCode: !!signupCode }));
 
     if (signupCode && b.code !== signupCode) return fail('That invite code is not right.');
-    if (!name || !reward) return fail('Enter a shop name and a reward.');
+    if (!name || !reward) return fail('Enter a business name and a reward.');
     if (!Number.isInteger(stamps) || stamps < 3 || stamps > 12) return fail('Visits needed must be between 3 and 12.');
     if (!/^#[0-9a-fA-F]{6}$/.test(color)) return fail('Pick a card colour.');
     if (!/^\d{4,8}$/.test(pin)) return fail('The staff PIN must be 4 to 8 digits.');

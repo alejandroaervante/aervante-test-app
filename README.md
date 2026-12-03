@@ -4,7 +4,7 @@ Loyalty stamp cards for service businesses (barbers, detailers, salons) that liv
 
 ## How it works
 
-1. **Shop signs up** at `/` with a name, reward, number of visits, card colour and staff PIN.
+1. **Shop signs up** at `/` with a name, reward, number of visits, card colour and staff PIN, and sees the card take shape as they type.
 2. **Shop prints the QR poster** from the scanner page.
 3. **Client scans the poster**, enters a name and mobile number, and gets a card. On an iPhone they tap "Add to Apple Wallet".
 4. **Staff scan the client's card** at `/s/<shop>` to add a stamp. The card updates on the client's phone, with a lock-screen message.
@@ -51,5 +51,6 @@ Any host that runs Node and gives you HTTPS and a persistent disk will do (Rende
 - **No phone verification:** entering a number that already joined returns that card, so anyone who knows a client's number can open their card.
 - **Apple only:** Android clients get the web card. Google Wallet is not built yet.
 - **No billing or owner accounts:** a shop is protected by its staff PIN only, and the PIN cannot be reset from the site.
+- **English only:** the pages are not translated, though names and phone numbers from any country work.
 - **Single server:** data is one SQLite file, and login throttling is held in memory.
 - **Wallet button:** it is a plain black button. Apple asks for its official "Add to Apple Wallet" badge before a public launch.

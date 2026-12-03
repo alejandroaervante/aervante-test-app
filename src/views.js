@@ -5,13 +5,27 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
+// Curated so every card looks considered. The first is the default.
+const COLORS = [
+  ['#0b0b0c', 'Ink'], ['#2c2e33', 'Graphite'], ['#14233f', 'Navy'], ['#1d3b2a', 'Forest'],
+  ['#5a1a1f', 'Oxblood'], ['#b5532c', 'Clay'], ['#e9e3d6', 'Sand'], ['#f5f4f0', 'Paper'],
+];
+
+const ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230a0a0a'/%3E%3Cpath d='M10 16.5l4.2 4.3L22 12' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+
+const json = (data) => JSON.stringify(data).replace(/</g, '\\u003c');
+
 function layout(title, body, { scripts = '', bodyClass = '' } = {}) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
 <title>${esc(title)}</title>
+<link rel="icon" href="${ICON}">
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="${bodyClass}">
@@ -22,74 +36,95 @@ ${scripts}
 }
 
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
+const foot = '<footer class="foot"><a href="/">Stampcard</a></footer>';
 
-function stampDots(shop, stamps) {
+// Two even rows once a single row would get cramped.
+const columns = (total) => (total <= 6 ? total : Math.ceil(total / 2));
+
+function stampDots(total, stamps) {
   let out = '';
-  for (let i = 0; i < shop.stamps_required; i++) {
-    out += `<span class="dot${i < stamps ? ' on' : ''}"></span>`;
-  }
+  for (let i = 0; i < total; i++) out += `<span class="dot${i < stamps ? ' on' : ''}"></span>`;
   return out;
 }
 
 function cardFace(shop, card) {
-  const fg = textColor(shop.color);
-  return `<div class="card" style="background:${esc(shop.color)};color:${fg}">
-  <div class="card-top">
-    <strong>${esc(shop.name)}</strong>
-    <span><small>STAMPS</small><b id="count">${card.stamps}/${shop.stamps_required}</b></span>
+  return `<div class="card" id="card" style="--card:${esc(shop.color)};--on:${textColor(shop.color)};--cols:${columns(shop.stamps_required)}">
+  <div class="card-row">
+    <span class="card-name" id="card-name">${esc(shop.name)}</span>
+    <span class="card-count" id="count">${card.stamps}/${shop.stamps_required}</span>
   </div>
-  <div class="dots" id="dots">${stampDots(shop, card.stamps)}</div>
-  <div class="card-bottom">
-    <span><small>MEMBER</small>${esc(card.name)}</span>
-    <span><small>STATUS</small><span id="status">${esc(statusText(shop, card))}</span></span>
+  <div class="dots" id="dots">${stampDots(shop.stamps_required, card.stamps)}</div>
+  <div class="card-row card-foot">
+    <span><small>Member</small><span>${esc(card.name)}</span></span>
+    <span><small>Reward</small><span id="card-reward">${esc(shop.reward)}</span></span>
   </div>
 </div>`;
 }
 
 function home({ error, values = {}, needsCode }) {
-  return layout('Stampcard: loyalty cards in Apple Wallet', `
-<main class="wrap">
-  <header class="hero">
-    <h1>Loyalty cards that live in your clients' Apple Wallet</h1>
-    <p>Clients scan a QR code at your shop and get a stamp card on their phone. No app for them to download. You stamp it with your phone camera.</p>
-  </header>
-  <section class="panel">
-    <h2>Set up your shop</h2>
-    ${errorBox(error)}
-    <form method="post" action="/shops">
-      <label>Shop name
-        <input name="name" required maxlength="40" placeholder="Fade Factory" value="${esc(values.name)}">
-      </label>
-      <label>Reward
-        <input name="reward" required maxlength="40" placeholder="Free haircut" value="${esc(values.reward || 'Free haircut')}">
-      </label>
-      <div class="row">
-        <label>Visits needed
-          <input name="stamps" type="number" min="3" max="12" required value="${esc(values.stamps || 10)}">
-        </label>
-        <label>Card colour
-          <input name="color" type="color" value="${esc(values.color || '#111827')}">
-        </label>
-      </div>
-      <label>Staff PIN (4 to 8 digits)
-        <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password">
-      </label>
-      ${needsCode ? `<label>Invite code
-        <input name="code" required autocomplete="off">
-      </label>` : ''}
-      <button type="submit">Create my card</button>
-    </form>
+  const color = COLORS.some(([hex]) => hex === values.color) ? values.color : COLORS[0][0];
+  const stamps = Number(values.stamps) >= 3 && Number(values.stamps) <= 12 ? Number(values.stamps) : 8;
+  const sample = {
+    shop: { name: values.name || 'Your business', reward: values.reward || 'Your reward', color, stamps_required: stamps },
+    card: { name: 'Alex', stamps: 3 },
+  };
+  return layout('Stampcard: loyalty cards for Apple Wallet', `
+<header class="top"><a class="mark" href="/">Stampcard</a><a href="#create">Create a card</a></header>
+<main class="home">
+  <section class="hero">
+    <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
+    <p class="lead">Your regulars scan once and carry your card on their phone. No app to download, no paper to lose. You add a stamp with your camera.</p>
   </section>
-</main>`);
+
+  <section class="builder" id="create">
+    <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card)}</div>
+    <div>
+      <h2>Create your card</h2>
+      <form method="post" action="/shops">
+        <label>Business name
+          <input name="name" required maxlength="40" autocomplete="organization" value="${esc(values.name)}">
+        </label>
+        <div class="pair">
+          <label>Reward
+            <input name="reward" required maxlength="40" placeholder="Free visit" value="${esc(values.reward)}">
+          </label>
+          <label>Visits to earn it
+            <input name="stamps" type="number" inputmode="numeric" min="3" max="12" required value="${stamps}">
+          </label>
+        </div>
+        <div class="label" role="radiogroup" aria-label="Card colour">Card colour
+          <div class="swatches">${COLORS.map(([hex, name]) => `
+            <label title="${name}"><input type="radio" name="color" value="${hex}"${hex === color ? ' checked' : ''} aria-label="${name}"><span style="background:${hex}"></span></label>`).join('')}
+          </div>
+        </div>
+        <label>Staff PIN, 4 to 8 digits
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password">
+        </label>
+        ${needsCode ? `<label>Invite code
+          <input name="code" required autocomplete="off">
+        </label>` : ''}
+        <button type="submit">Create card</button>
+      </form>
+      ${errorBox(error)}
+    </div>
+  </section>
+
+  <ol class="steps">
+    <li><h3>Print your code</h3><p>You get a QR poster for the counter, the mirror or the door.</p></li>
+    <li><h3>Clients add the card</h3><p>They scan it, enter a name and number, and the card is on their phone.</p></li>
+    <li><h3>Scan to stamp</h3><p>Open the scanner on any phone or tablet. When the card is full, redeem it and it starts again.</p></li>
+  </ol>
+</main>
+${foot}`, { scripts: '<script src="/home.js"></script>' });
 }
 
 function join({ shop, error, values = {} }) {
   return layout(`Join ${shop.name}`, `
-<main class="wrap narrow">
+<main class="page">
+  <p class="eyebrow">Loyalty card</p>
   <h1>${esc(shop.name)}</h1>
-  <p class="lead">Get <strong>${esc(shop.reward.toLowerCase())}</strong> after ${shop.stamps_required} visits. Your card goes straight on your phone.</p>
-  ${errorBox(error)}
-  <form method="post" action="/j/${esc(shop.slug)}" class="panel">
+  <p class="lead">${esc(shop.reward)} after ${shop.stamps_required} visits.</p>
+  <form method="post" action="/j/${esc(shop.slug)}" class="stack">
     <label>First name
       <input name="name" required maxlength="40" autocomplete="given-name" value="${esc(values.name)}">
     </label>
@@ -97,71 +132,71 @@ function join({ shop, error, values = {} }) {
       <input name="phone" type="tel" required autocomplete="tel" value="${esc(values.phone)}">
     </label>
     <button type="submit">Get my card</button>
-    <p class="hint">Already joined? Enter the same number to get your card back.</p>
   </form>
-</main>`);
+  ${errorBox(error)}
+  <p class="hint stack">Already have a card? Enter the same number to open it.</p>
+</main>
+${foot}`);
 }
 
 function card({ shop, card: c, qrSvg, walletEnabled }) {
   return layout(`${shop.name} loyalty card`, `
-<main class="wrap narrow">
+<main class="page">
   ${cardFace(shop, c)}
-  ${walletEnabled ? `<a class="wallet-btn" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden>Add to Apple Wallet</a>` : ''}
+  <p class="status" id="status" aria-live="polite">${esc(statusText(shop, c))}</p>
+  ${walletEnabled ? `<a class="btn wallet-btn" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden>Add to Apple Wallet</a>` : ''}
   <div class="qr">${qrSvg}</div>
-  <p class="hint center">Show this code at ${esc(shop.name)} to collect a stamp.</p>
-</main>`, {
-    scripts: `<script>window.CARD = ${JSON.stringify({ id: c.id, required: shop.stamps_required }).replace(/</g, '\\u003c')};</script>
+  <p class="hint center">Show this code to collect a stamp.</p>
+</main>
+${foot}`, {
+    scripts: `<script>window.CARD = ${json({ id: c.id })};</script>
 <script src="/card.js"></script>`,
   });
 }
 
 function staffLogin({ shop, error }) {
   return layout(`${shop.name} staff`, `
-<main class="wrap narrow">
+<main class="page">
+  <p class="eyebrow">Staff</p>
   <h1>${esc(shop.name)}</h1>
-  <p class="lead">Enter the staff PIN to scan cards.</p>
-  ${errorBox(error)}
-  <form method="post" action="/s/${esc(shop.slug)}/login" class="panel">
+  <form method="post" action="/s/${esc(shop.slug)}/login" class="stack">
     <label>Staff PIN
       <input name="pin" type="password" inputmode="numeric" required autofocus autocomplete="current-password">
     </label>
     <button type="submit">Sign in</button>
   </form>
-</main>`);
+  ${errorBox(error)}
+</main>
+${foot}`);
 }
 
 function staff({ shop, stats, joinUrl, walletEnabled }) {
   return layout(`${shop.name} scanner`, `
-<main class="wrap narrow">
-  <header class="staff-head">
-    <h1>${esc(shop.name)}</h1>
-    <a href="/s/${esc(shop.slug)}/poster">QR poster</a>
-  </header>
-  <div class="stats">
-    <span>Members <b id="stat-members">${stats.members}</b></span>
-    <span>Visits <b id="stat-visits">${stats.visits}</b></span>
-    <span>Rewards <b id="stat-rewards">${stats.rewards}</b></span>
+<header class="top"><span class="mark">${esc(shop.name)}</span><a href="/s/${esc(shop.slug)}/poster">QR poster</a></header>
+<main class="page" style="padding-top:8px">
+  <div class="figures">
+    <span><b id="stat-members">${stats.members}</b>Members</span>
+    <span><b id="stat-visits">${stats.visits}</b>Visits</span>
+    <span><b id="stat-rewards">${stats.rewards}</b>Rewards</span>
   </div>
-  ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet, so clients get a web card for now.</p>'}
 
-  <section class="panel">
-    <div class="viewfinder" id="viewfinder">
-      <video id="video" playsinline muted></video>
-      <button type="button" id="start">Start camera</button>
-    </div>
-    <p class="hint center" id="scan-hint">Point the camera at a client's card.</p>
-    <div id="result" hidden></div>
-  </section>
+  <div class="viewfinder">
+    <video id="video" playsinline muted></video>
+    <button type="button" id="start">Start scanning</button>
+  </div>
+  <p class="hint center" id="scan-hint">Point the camera at a client's card.</p>
+  <div id="result" aria-live="polite" hidden></div>
 
-  <section class="panel">
-    <h2>Find a client</h2>
-    <input id="search" type="search" placeholder="Name or phone number" autocomplete="off">
+  <section class="section">
+    <h2>Clients</h2>
+    <input id="search" type="search" placeholder="Search by name or number" autocomplete="off" aria-label="Search clients">
     <ul id="clients" class="clients"></ul>
   </section>
 
-  <p class="hint center">Clients join at <a href="${esc(joinUrl)}">${esc(joinUrl)}</a></p>
+  ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet. Clients get a web card until it is.</p>'}
+  <p class="hint share">Clients join at <a href="${esc(joinUrl)}">${esc(joinUrl.replace(/^https?:\/\//, ''))}</a></p>
 </main>`, {
-    scripts: `<script>window.SHOP = ${JSON.stringify({ slug: shop.slug, required: shop.stamps_required, reward: shop.reward }).replace(/</g, '\\u003c')};</script>
+    scripts: `<script>window.SHOP = ${json({ slug: shop.slug, required: shop.stamps_required })};</script>
 <script src="/vendor/jsQR.js"></script>
 <script src="/staff.js"></script>`,
   });
@@ -170,17 +205,19 @@ function staff({ shop, stats, joinUrl, walletEnabled }) {
 function poster({ shop, qrSvg, joinUrl }) {
   return layout(`${shop.name} poster`, `
 <main class="poster">
+  <p class="eyebrow">Loyalty card</p>
   <h1>${esc(shop.name)}</h1>
   <p class="poster-reward">${esc(shop.reward)} after ${shop.stamps_required} visits</p>
-  <div class="qr big">${qrSvg}</div>
-  <p class="poster-cta">Scan to get your loyalty card</p>
-  <p class="hint">${esc(joinUrl)}</p>
-  <button type="button" class="no-print" onclick="window.print()">Print</button>
+  <div class="qr">${qrSvg}</div>
+  <p class="poster-cta">Scan to add it to your phone</p>
+  <p class="hint">${esc(joinUrl.replace(/^https?:\/\//, ''))}</p>
+  <button type="button" class="no-print" onclick="window.print()">Print poster</button>
+  <p class="foot">Stampcard</p>
 </main>`, { bodyClass: 'poster-page' });
 }
 
 function message(title, text) {
-  return layout(title, `<main class="wrap narrow"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p><p><a href="/">Back to start</a></p></main>`);
+  return layout(title, `<main class="page"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p><p class="stack"><a href="/">Back to start</a></p></main>`);
 }
 
 module.exports = { home, join, card, staffLogin, staff, poster, message };
