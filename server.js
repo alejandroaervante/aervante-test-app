@@ -1,0 +1,299 @@
+const path = require('node:path');
+const express = require('express');
+const QRCode = require('qrcode');
+const { openDb } = require('./src/db');
+const auth = require('./src/auth');
+const wallet = require('./src/wallet');
+const views = require('./src/views');
+
+function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env } = {}) {
+  const db = openDb(dbFile);
+  const walletCfg = wallet.loadConfig(env);
+  const signupCode = env.SIGNUP_CODE || '';
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.urlencoded({ extended: false, limit: '10kb' }));
+  app.use(express.json({ limit: '10kb' }));
+  app.use(express.static(path.join(__dirname, 'public')));
+  app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'jsqr', 'dist')));
+
+  const q = {
+    shopBySlug: db.prepare('SELECT * FROM shops WHERE slug = ?'),
+    shopById: db.prepare('SELECT * FROM shops WHERE id = ?'),
+    insertShop: db.prepare('INSERT INTO shops (id, slug, name, reward, stamps_required, color, pin_hash, created_at) VALUES (?,?,?,?,?,?,?,?)'),
+    cardById: db.prepare('SELECT * FROM cards WHERE id = ?'),
+    cardByPhone: db.prepare('SELECT * FROM cards WHERE shop_id = ? AND phone = ?'),
+    insertCard: db.prepare('INSERT INTO cards (id, shop_id, name, phone, auth_token, created_at, updated_at) VALUES (?,?,?,?,?,?,?)'),
+    setCard: db.prepare('UPDATE cards SET stamps = ?, visits = ?, rewards = ?, updated_at = ? WHERE id = ?'),
+    logEvent: db.prepare('INSERT INTO events (card_id, type, at) VALUES (?,?,?)'),
+    stats: db.prepare('SELECT COUNT(*) AS members, COALESCE(SUM(visits),0) AS visits, COALESCE(SUM(rewards),0) AS rewards FROM cards WHERE shop_id = ?'),
+    searchCards: db.prepare(`SELECT id, name, phone, stamps, visits, rewards FROM cards
+      WHERE shop_id = ? AND (name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 25`),
+    tokensForCard: db.prepare('SELECT push_token FROM devices WHERE serial = ?'),
+    upsertDevice: db.prepare('INSERT INTO devices (device_id, serial, push_token) VALUES (?,?,?) ON CONFLICT (device_id, serial) DO UPDATE SET push_token = excluded.push_token'),
+    deviceExists: db.prepare('SELECT 1 FROM devices WHERE device_id = ? AND serial = ?'),
+    deleteDevice: db.prepare('DELETE FROM devices WHERE device_id = ? AND serial = ?'),
+    deleteToken: db.prepare('DELETE FROM devices WHERE push_token = ?'),
+    updatedForDevice: db.prepare('SELECT c.id, c.updated_at FROM cards c JOIN devices d ON d.serial = c.id WHERE d.device_id = ? AND c.updated_at > ?'),
+  };
+
+  const baseUrl = (req) => (env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const qrSvg = (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  const pinLimit = auth.limiter(5, 15 * 60 * 1000);
+  const formLimit = auth.limiter(30, 60 * 1000);
+
+  const publicCard = (shop, card) => ({
+    id: card.id,
+    name: card.name,
+    stamps: card.stamps,
+    required: shop.stamps_required,
+    visits: card.visits,
+    rewards: card.rewards,
+    full: card.stamps >= shop.stamps_required,
+    status: wallet.statusText(shop, card),
+  });
+
+  function loadShop(req, res, next) {
+    const shop = q.shopBySlug.get(String(req.params.slug));
+    if (!shop) return res.status(404).send(views.message('Shop not found', 'That link does not match any shop.'));
+    req.shop = shop;
+    next();
+  }
+
+  function requireStaff(req, res, next) {
+    if (!auth.hasSession(req, req.shop)) return res.status(401).json({ error: 'Please sign in again.' });
+    next();
+  }
+
+  function throttleForms(req, res, next) {
+    if (formLimit.blocked(req.ip)) return res.status(429).send(views.message('Slow down', 'Too many attempts. Try again in a minute.'));
+    formLimit.hit(req.ip);
+    next();
+  }
+
+  // ---- Shop setup ----
+
+  app.get('/', (req, res) => res.send(views.home({ needsCode: !!signupCode })));
+
+  app.post('/shops', throttleForms, (req, res) => {
+    const b = req.body || {};
+    const name = String(b.name || '').trim().slice(0, 40);
+    const reward = String(b.reward || '').trim().slice(0, 40);
+    const stamps = Number(b.stamps);
+    const color = String(b.color || '');
+    const pin = String(b.pin || '');
+    const fail = (error) => res.status(400).send(views.home({ error, values: { name, reward, stamps: b.stamps, color }, needsCode: !!signupCode }));
+
+    if (signupCode && b.code !== signupCode) return fail('That invite code is not right.');
+    if (!name || !reward) return fail('Enter a shop name and a reward.');
+    if (!Number.isInteger(stamps) || stamps < 3 || stamps > 12) return fail('Visits needed must be between 3 and 12.');
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) return fail('Pick a card colour.');
+    if (!/^\d{4,8}$/.test(pin)) return fail('The staff PIN must be 4 to 8 digits.');
+
+    let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shop';
+    if (q.shopBySlug.get(slug)) slug += `-${auth.randomId(3).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`;
+    const shop = { id: auth.randomId(8), slug };
+    q.insertShop.run(shop.id, slug, name, reward, stamps, color.toLowerCase(), auth.hashPin(pin), Date.now());
+    auth.startSession(req, res, shop);
+    res.redirect(303, `/s/${slug}`);
+  });
+
+  // ---- Client: join and card ----
+
+  app.get('/j/:slug', loadShop, (req, res) => res.send(views.join({ shop: req.shop })));
+
+  app.post('/j/:slug', loadShop, throttleForms, (req, res) => {
+    const name = String(req.body?.name || '').trim().slice(0, 40);
+    const phone = String(req.body?.phone || '').replace(/\D/g, '');
+    const fail = (error) => res.status(400).send(views.join({ shop: req.shop, error, values: { name, phone: req.body?.phone } }));
+    if (!name) return fail('Enter your first name.');
+    if (phone.length < 7 || phone.length > 15) return fail('Enter a valid mobile number.');
+
+    let card = q.cardByPhone.get(req.shop.id, phone);
+    if (!card) {
+      card = { id: auth.randomId(16) };
+      const now = Date.now();
+      q.insertCard.run(card.id, req.shop.id, name, phone, auth.randomId(24), now, now);
+    }
+    res.redirect(303, `/c/${card.id}`);
+  });
+
+  function loadCard(req, res, next) {
+    const card = q.cardById.get(String(req.params.id));
+    if (!card) return res.status(404).send(views.message('Card not found', 'That link does not match any card.'));
+    req.card = card;
+    req.shop = q.shopById.get(card.shop_id);
+    next();
+  }
+
+  app.get('/c/:id', loadCard, async (req, res) => {
+    res.send(views.card({
+      shop: req.shop,
+      card: req.card,
+      qrSvg: await qrSvg(`${baseUrl(req)}/c/${req.card.id}`),
+      walletEnabled: !!walletCfg,
+    }));
+  });
+
+  app.get('/api/cards/:id', loadCard, (req, res) => {
+    res.set('Cache-Control', 'no-store').json(publicCard(req.shop, req.card));
+  });
+
+  async function sendPass(req, res, shop, card) {
+    const buf = await wallet.buildPass(walletCfg, shop, card, baseUrl(req));
+    res.set({
+      'Content-Type': 'application/vnd.apple.pkpass',
+      'Content-Disposition': 'attachment; filename="loyalty.pkpass"',
+      'Last-Modified': new Date(card.updated_at).toUTCString(),
+      'Cache-Control': 'no-store',
+    }).send(buf);
+  }
+
+  app.get('/c/:id/pass.pkpass', loadCard, async (req, res) => {
+    if (!walletCfg) return res.status(404).send(views.message('Not available', 'Apple Wallet is not set up for this card yet.'));
+    await sendPass(req, res, req.shop, req.card);
+  });
+
+  // ---- Staff: scanner ----
+
+  app.get('/s/:slug', loadShop, (req, res) => {
+    if (!auth.hasSession(req, req.shop)) return res.send(views.staffLogin({ shop: req.shop }));
+    res.send(views.staff({
+      shop: req.shop,
+      stats: q.stats.get(req.shop.id),
+      joinUrl: `${baseUrl(req)}/j/${req.shop.slug}`,
+      walletEnabled: !!walletCfg,
+    }));
+  });
+
+  app.post('/s/:slug/login', loadShop, (req, res) => {
+    const key = `${req.shop.id}:${req.ip}`;
+    if (pinLimit.blocked(key)) {
+      return res.status(429).send(views.staffLogin({ shop: req.shop, error: 'Too many wrong PINs. Try again in 15 minutes.' }));
+    }
+    if (!auth.checkPin(req.body?.pin || '', req.shop.pin_hash)) {
+      pinLimit.hit(key);
+      return res.status(401).send(views.staffLogin({ shop: req.shop, error: 'That PIN is not right.' }));
+    }
+    auth.startSession(req, res, req.shop);
+    res.redirect(303, `/s/${req.shop.slug}`);
+  });
+
+  app.get('/s/:slug/poster', loadShop, async (req, res) => {
+    const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
+    res.send(views.poster({ shop: req.shop, joinUrl, qrSvg: await qrSvg(joinUrl) }));
+  });
+
+  app.get('/api/s/:slug/clients', loadShop, requireStaff, (req, res) => {
+    const term = `%${String(req.query.q || '').trim().replace(/[\\%_]/g, '\\$&')}%`;
+    res.json({ clients: q.searchCards.all(req.shop.id, term, term), stats: q.stats.get(req.shop.id) });
+  });
+
+  // Accepts a card id or the full card URL from the QR code.
+  function cardFromBody(req) {
+    const raw = String(req.body?.card || '');
+    const id = raw.includes('/c/') ? raw.split('/c/').pop().split(/[/?#]/)[0] : raw;
+    const card = q.cardById.get(id);
+    return card && card.shop_id === req.shop.id ? card : null;
+  }
+
+  const actions = {
+    stamp(shop, c) {
+      if (c.stamps >= shop.stamps_required) return null;
+      return { stamps: c.stamps + 1, visits: c.visits + 1, rewards: c.rewards };
+    },
+    unstamp(shop, c) {
+      if (c.stamps < 1) return null;
+      return { stamps: c.stamps - 1, visits: Math.max(0, c.visits - 1), rewards: c.rewards };
+    },
+    redeem(shop, c) {
+      if (c.stamps < shop.stamps_required) return null;
+      return { stamps: 0, visits: c.visits, rewards: c.rewards + 1 };
+    },
+  };
+
+  app.post('/api/s/:slug/:action', loadShop, requireStaff, (req, res, next) => {
+    const action = actions[req.params.action];
+    if (!action) return next();
+    const card = cardFromBody(req);
+    if (!card) return res.status(404).json({ error: 'That is not a card for this shop.' });
+
+    const change = action(req.shop, card);
+    if (change) {
+      const now = Date.now();
+      q.setCard.run(change.stamps, change.visits, change.rewards, now, card.id);
+      q.logEvent.run(card.id, req.params.action, now);
+      Object.assign(card, change, { updated_at: now });
+      wallet.pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
+    }
+    res.json({ changed: !!change, card: publicCard(req.shop, card), stats: q.stats.get(req.shop.id) });
+  });
+
+  // ---- Apple Wallet web service (called by iPhones, not people) ----
+
+  function walletAuth(req, res, next) {
+    const card = q.cardById.get(String(req.params.serial));
+    const token = (req.get('authorization') || '').replace(/^ApplePass\s+/i, '');
+    if (!walletCfg || req.params.passType !== walletCfg.passTypeId || !card || token !== card.auth_token) {
+      return res.sendStatus(401);
+    }
+    req.card = card;
+    next();
+  }
+
+  app.post('/wallet/v1/devices/:device/registrations/:passType/:serial', walletAuth, (req, res) => {
+    const pushToken = String(req.body?.pushToken || '');
+    if (!/^[0-9a-fA-F]{16,200}$/.test(pushToken)) return res.sendStatus(400);
+    const existed = !!q.deviceExists.get(req.params.device, req.card.id);
+    q.upsertDevice.run(req.params.device, req.card.id, pushToken);
+    res.sendStatus(existed ? 200 : 201);
+  });
+
+  app.delete('/wallet/v1/devices/:device/registrations/:passType/:serial', walletAuth, (req, res) => {
+    q.deleteDevice.run(req.params.device, req.card.id);
+    res.sendStatus(200);
+  });
+
+  app.get('/wallet/v1/devices/:device/registrations/:passType', (req, res) => {
+    const since = Number(req.query.passesUpdatedSince) || 0;
+    const rows = q.updatedForDevice.all(req.params.device, since);
+    if (rows.length === 0) return res.sendStatus(204);
+    res.json({
+      serialNumbers: rows.map((r) => r.id),
+      lastUpdated: String(Math.max(...rows.map((r) => r.updated_at))),
+    });
+  });
+
+  app.get('/wallet/v1/passes/:passType/:serial', walletAuth, async (req, res) => {
+    const since = Date.parse(req.get('if-modified-since') || '');
+    if (since && Math.floor(req.card.updated_at / 1000) * 1000 <= since) return res.sendStatus(304);
+    await sendPass(req, res, q.shopById.get(req.card.shop_id), req.card);
+  });
+
+  app.post('/wallet/v1/log', (req, res) => {
+    for (const line of (req.body?.logs || []).slice(0, 20)) console.warn('Wallet log:', String(line).slice(0, 500));
+    res.sendStatus(200);
+  });
+
+  app.use((req, res) => res.status(404).send(views.message('Page not found', 'That page does not exist.')));
+  app.use((err, req, res, next) => {
+    console.error(err);
+    res.status(500).send(views.message('Something went wrong', 'Please try again.'));
+  });
+
+  app.locals.db = db;
+  app.locals.walletEnabled = !!walletCfg;
+  return app;
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT) || 3000;
+  const app = createApp();
+  app.listen(port, () => {
+    console.log(`Stampcard running on http://localhost:${port}`);
+    console.log(app.locals.walletEnabled ? 'Apple Wallet: connected' : 'Apple Wallet: not configured (web cards only), see README');
+  });
+}
+
+module.exports = { createApp };

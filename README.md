@@ -1,1 +1,55 @@
-# aervante-test-app
+# Stampcard
+
+Loyalty stamp cards for service businesses (barbers, detailers, salons) that live in the client's Apple Wallet. Clients need no app. The shop stamps cards from a web page using the phone camera.
+
+## How it works
+
+1. **Shop signs up** at `/` with a name, reward, number of visits, card colour and staff PIN.
+2. **Shop prints the QR poster** from the scanner page.
+3. **Client scans the poster**, enters a name and mobile number, and gets a card. On an iPhone they tap "Add to Apple Wallet".
+4. **Staff scan the client's card** at `/s/<shop>` to add a stamp. The card updates on the client's phone, with a lock-screen message.
+5. **When the card is full**, the scanner shows a Redeem button and the card starts again.
+
+## Run it
+
+Needs Node 22.5 or newer.
+
+```
+npm install
+npm start        # http://localhost:3000
+npm test
+```
+
+Without Apple certificates the app runs in web-card mode: everything works, and the card is a web page instead of a Wallet pass. The phone camera only works over HTTPS (or on localhost), so test the scanner on a deployed copy.
+
+## Connect Apple Wallet
+
+You need a paid Apple Developer account.
+
+1. In the developer portal, under Identifiers, create a **Pass Type ID** such as `pass.com.yourcompany.loyalty`.
+2. Create a certificate for that Pass Type ID (it asks for a signing request, which Keychain Access can make), download it, and export it from Keychain as a `.p12` file.
+3. Convert it to the two files the app reads:
+   ```
+   openssl pkcs12 -in pass.p12 -clcerts -nokeys -out certs/pass.pem
+   openssl pkcs12 -in pass.p12 -nocerts -out certs/pass.key
+   ```
+   On OpenSSL 3, add `-legacy` if the export fails.
+4. Download Apple's **WWDR G4** intermediate certificate from https://www.apple.com/certificateauthority/ and convert it:
+   ```
+   openssl x509 -inform der -in AppleWWDRCAG4.cer -out certs/wwdr.pem
+   ```
+5. Copy `.env.example` to `.env`, fill in `PASS_TYPE_ID`, `APPLE_TEAM_ID` and the certificate paths, then start with `node --env-file=.env server.js`.
+
+The `certs/` folder and `.env` are ignored by git. Never commit them.
+
+## Deploy
+
+Any host that runs Node and gives you HTTPS and a persistent disk will do (Render, Railway, Fly.io). Set the variables from `.env.example`; `BASE_URL` must be the public HTTPS address, because Wallet only accepts live updates from HTTPS.
+
+## Known limits
+
+- **No phone verification:** entering a number that already joined returns that card, so anyone who knows a client's number can open their card.
+- **Apple only:** Android clients get the web card. Google Wallet is not built yet.
+- **No billing or owner accounts:** a shop is protected by its staff PIN only, and the PIN cannot be reset from the site.
+- **Single server:** data is one SQLite file, and login throttling is held in memory.
+- **Wallet button:** it is a plain black button. Apple asks for its official "Add to Apple Wallet" badge before a public launch.

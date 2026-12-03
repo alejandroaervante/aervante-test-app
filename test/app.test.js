@@ -1,0 +1,153 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { createApp } = require('../server');
+
+function listen(app) {
+  return new Promise((resolve) => {
+    const server = app.listen(0, () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` }));
+  });
+}
+
+const form = (data) => ({
+  method: 'POST',
+  redirect: 'manual',
+  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams(data),
+});
+
+async function setupShop(url, stamps = 3) {
+  const res = await fetch(`${url}/shops`, form({ name: 'Fade Factory', reward: 'Free haircut', stamps, color: '#111827', pin: '4321' }));
+  assert.strictEqual(res.status, 303);
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const slug = res.headers.get('location').split('/').pop();
+  const joined = await fetch(`${url}/j/${slug}`, form({ name: 'Marcus', phone: '(305) 555-0101' }));
+  assert.strictEqual(joined.status, 303);
+  const cardId = joined.headers.get('location').split('/').pop();
+  const act = async (action, card = cardId, withCookie = true) => {
+    const r = await fetch(`${url}/api/s/${slug}/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(withCookie ? { Cookie: cookie } : {}) },
+      body: JSON.stringify({ card }),
+    });
+    return { status: r.status, body: await r.json() };
+  };
+  return { slug, cookie, cardId, act };
+}
+
+test('stamp, fill, redeem and undo', async (t) => {
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
+  t.after(() => server.close());
+  const { slug, cardId, act, cookie } = await setupShop(url);
+
+  assert.strictEqual((await act('stamp', cardId, false)).status, 401, 'staff session required');
+  assert.strictEqual((await act('stamp', 'nope')).status, 404);
+
+  assert.strictEqual((await act('stamp')).body.card.stamps, 1);
+  // The scanner sends the full URL from the QR code.
+  assert.strictEqual((await act('stamp', `${url}/c/${cardId}`)).body.card.stamps, 2);
+  assert.strictEqual((await act('unstamp')).body.card.stamps, 1);
+  await act('stamp');
+  const full = await act('stamp');
+  assert.strictEqual(full.body.card.full, true);
+  const extra = await act('stamp');
+  assert.strictEqual(extra.body.changed, false, 'a full card takes no more stamps');
+  assert.strictEqual(extra.body.card.stamps, 3);
+
+  const redeemed = await act('redeem');
+  assert.deepStrictEqual([redeemed.body.card.stamps, redeemed.body.card.rewards], [0, 1]);
+  assert.strictEqual((await act('redeem')).body.changed, false);
+
+  const pub = await (await fetch(`${url}/api/cards/${cardId}`)).json();
+  assert.strictEqual(pub.visits, 3);
+  assert.strictEqual(pub.phone, undefined, 'phone number is not exposed');
+
+  // Joining again with the same number returns the same card.
+  const again = await fetch(`${url}/j/${slug}`, form({ name: 'Marcus', phone: '305-555-0101' }));
+  assert.strictEqual(again.headers.get('location'), `/c/${cardId}`);
+
+  const clients = await (await fetch(`${url}/api/s/${slug}/clients?q=marc`, { headers: { Cookie: cookie } })).json();
+  assert.strictEqual(clients.clients.length, 1);
+  assert.strictEqual((await fetch(`${url}/api/s/${slug}/clients`)).status, 401);
+
+  for (const page of [`/`, `/j/${slug}`, `/c/${cardId}`, `/s/${slug}/poster`]) {
+    assert.strictEqual((await fetch(url + page)).status, 200, page);
+  }
+  assert.strictEqual((await fetch(`${url}/c/${cardId}/pass.pkpass`)).status, 404, 'no pass without certificates');
+});
+
+test('staff PIN login', async (t) => {
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
+  t.after(() => server.close());
+  const { slug } = await setupShop(url);
+  assert.strictEqual((await fetch(`${url}/s/${slug}/login`, form({ pin: '0000' }))).status, 401);
+  const ok = await fetch(`${url}/s/${slug}/login`, form({ pin: '4321' }));
+  assert.strictEqual(ok.status, 303);
+  for (let i = 0; i < 5; i++) await fetch(`${url}/s/${slug}/login`, form({ pin: '0000' }));
+  assert.strictEqual((await fetch(`${url}/s/${slug}/login`, form({ pin: '4321' }))).status, 429, 'locks after repeated wrong PINs');
+});
+
+test('page output escapes shop names', async (t) => {
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
+  t.after(() => server.close());
+  const res = await fetch(`${url}/shops`, form({ name: '<script>alert(1)</script>', reward: 'Free', stamps: 5, color: '#ffffff', pin: '1234' }));
+  const slug = res.headers.get('location').split('/').pop();
+  const html = await (await fetch(`${url}/j/${slug}`)).text();
+  assert.ok(!html.includes('<script>alert(1)'));
+});
+
+test('signed pass and Wallet web service', async (t) => {
+  // Self-signed stand-ins for Apple's certificates: enough to prove the pass is built and signed.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pass-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const key = path.join(dir, 'key.pem');
+  const cert = path.join(dir, 'cert.pem');
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=test'], { stdio: 'ignore' });
+  } catch {
+    return t.skip('openssl not available');
+  }
+  const env = { PASS_TYPE_ID: 'pass.com.example.loyalty', APPLE_TEAM_ID: 'ABCDE12345', PASS_CERT: cert, PASS_KEY: key, WWDR_CERT: cert, BASE_URL: 'https://cards.example.com' };
+  const app = createApp({ dbFile: ':memory:', env });
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const { cardId } = await setupShop(url);
+
+  const res = await fetch(`${url}/c/${cardId}/pass.pkpass`);
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(res.headers.get('content-type'), 'application/vnd.apple.pkpass');
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.strictEqual(buf.subarray(0, 2).toString(), 'PK', 'pass is a zip archive');
+  for (const name of ['pass.json', 'manifest.json', 'signature', 'icon.png', 'strip@2x.png']) {
+    assert.ok(buf.includes(name), `pass contains ${name}`);
+  }
+
+  const token = app.locals.db.prepare('SELECT auth_token FROM cards WHERE id = ?').get(cardId).auth_token;
+  const reg = `${url}/wallet/v1/devices/device1/registrations/${env.PASS_TYPE_ID}/${cardId}`;
+  const register = (authz) => fetch(reg, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: authz },
+    body: JSON.stringify({ pushToken: 'ab'.repeat(32) }),
+  });
+  assert.strictEqual((await register('ApplePass wrong')).status, 401);
+  assert.strictEqual((await register(`ApplePass ${token}`)).status, 201);
+  assert.strictEqual((await register(`ApplePass ${token}`)).status, 200);
+
+  const listUrl = `${url}/wallet/v1/devices/device1/registrations/${env.PASS_TYPE_ID}`;
+  const listed = await (await fetch(listUrl)).json();
+  assert.deepStrictEqual(listed.serialNumbers, [cardId]);
+  assert.strictEqual((await fetch(`${listUrl}?passesUpdatedSince=${listed.lastUpdated}`)).status, 204);
+
+  const passUrl = `${url}/wallet/v1/passes/${env.PASS_TYPE_ID}/${cardId}`;
+  const latest = await fetch(passUrl, { headers: { Authorization: `ApplePass ${token}` } });
+  assert.strictEqual(latest.status, 200);
+  const unchanged = await fetch(passUrl, { headers: { Authorization: `ApplePass ${token}`, 'If-Modified-Since': latest.headers.get('last-modified') } });
+  assert.strictEqual(unchanged.status, 304);
+  assert.strictEqual((await fetch(passUrl)).status, 401);
+
+  assert.strictEqual((await fetch(reg, { method: 'DELETE', headers: { Authorization: `ApplePass ${token}` } })).status, 200);
+  assert.strictEqual((await fetch(listUrl)).status, 204);
+});
