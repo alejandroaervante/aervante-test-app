@@ -1,6 +1,6 @@
 // Staff scanner: reads a client's QR code with the camera and adds a stamp.
 (function () {
-  var shop = window.SHOP;
+  var shop = JSON.parse(document.currentScript.dataset.shop);
   var video = document.getElementById('video');
   var startBtn = document.getElementById('start');
   var hint = document.getElementById('scan-hint');
@@ -84,6 +84,7 @@
   // ---- Camera ----
 
   var scanning = false;
+  var defaultHint = hint.textContent;
 
   function tick() {
     if (!scanning) return;
@@ -96,11 +97,12 @@
       ctx.drawImage(video, sx, sy, size, size, 0, 0, size, size);
       var code = window.jsQR(ctx.getImageData(0, 0, size, size).data, size, size, { inversionAttempts: 'dontInvert' });
       var now = Date.now();
-      // Ignore the same card for a few seconds so one visit is one stamp.
-      if (code && code.data && (code.data !== lastCode || now - lastAt > 6000)) {
+      // One visit is one stamp: the same card must be out of view for a few seconds before it counts again.
+      if (code && code.data) {
+        var fresh = code.data !== lastCode || now - lastAt > 6000;
         lastCode = code.data;
         lastAt = now;
-        act('stamp', code.data);
+        if (fresh) act('stamp', code.data);
       }
     }
     setTimeout(tick, 160);
@@ -113,6 +115,7 @@
     if (video.srcObject) video.srcObject.getTracks().forEach(function (track) { track.stop(); });
     video.srcObject = null;
     startBtn.hidden = false;
+    startBtn.disabled = false;
     stopBtn.hidden = true;
   }
 
@@ -121,7 +124,10 @@
       hint.textContent = 'This browser cannot use the camera. Find the client by name below.';
       return;
     }
+    // Off until the camera answers, so a second tap cannot open a second camera stream.
+    startBtn.disabled = true;
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(function (stream) {
+      hint.textContent = defaultHint;
       video.srcObject = stream;
       startBtn.hidden = true;
       stopBtn.hidden = false;
@@ -175,9 +181,16 @@
   // ---- Client list ----
 
   function loadClients() {
-    fetch('/api/s/' + shop.slug + '/clients?q=' + encodeURIComponent(search.value))
-      .then(function (r) { return r.ok ? r.json() : { clients: [] }; })
+    var asked = search.value;
+    fetch('/api/s/' + shop.slug + '/clients?q=' + encodeURIComponent(asked))
+      .then(function (r) {
+        // Signed out (or removed from the team): show the sign-in page instead of an empty list.
+        if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+        return r.ok ? r.json() : { clients: [] };
+      })
       .then(function (data) {
+        // A slower, older search must not overwrite a newer one.
+        if (asked !== search.value) return;
         setStats(data.stats);
         if (data.clients.length === 0) {
           list.replaceChildren(el('li', search.value ? 'No clients match.' : 'No clients yet. Send someone your link to get your first.', 'hint'));
@@ -188,7 +201,9 @@
           var info = el('span', c.name);
           info.append(el('small', c.stamps + '/' + shop.required + ' · ' + c.phone));
           var full = c.stamps >= shop.required;
-          li.append(info, button(full ? 'Redeem' : '+1 stamp', full ? '' : 'secondary', function () { act(full ? 'redeem' : 'stamp', c.id); }));
+          var go = button(full ? 'Redeem' : '+1 stamp', full ? '' : 'secondary', function () { act(full ? 'redeem' : 'stamp', c.id); });
+          go.setAttribute('aria-label', (full ? 'Redeem reward for ' : 'Add a stamp for ') + c.name);
+          li.append(info, go);
           return li;
         }));
       }).catch(function () {});

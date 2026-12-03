@@ -116,7 +116,7 @@ const DEMO = `
           <div class="scene s-card">
             ${demoCard('join', 0)}
             <span class="d-status">5 more visits to go</span>
-            <span class="d-btn d-wallet">Add to Apple Wallet</span>
+            <img class="d-badge" src="/add-to-apple-wallet.svg" alt="" width="110" height="34">
             <div class="d-qr">${DEMO_QR}</div>
             <span class="d-hint">Show this code to collect a stamp.</span>
           </div>
@@ -220,13 +220,12 @@ function card({ shop, card: c, qrSvg, walletEnabled }) {
 <main class="page">
   ${cardFace(shop, c)}
   <p class="status" id="status" aria-live="polite">${esc(statusText(shop, c))}</p>
-  ${walletEnabled ? `<a class="btn wallet-btn" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden>Add to Apple Wallet</a>` : ''}
+  ${walletEnabled ? `<a class="wallet-badge" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden><img src="/add-to-apple-wallet.svg" alt="Add to Apple Wallet" width="178" height="55"></a>` : ''}
   <div class="qr">${qrSvg}</div>
   <p class="hint center">Show this code to collect a stamp.</p>
 </main>
 ${foot}`, {
-    scripts: `<script>window.CARD = ${json({ id: c.id })};</script>
-<script src="/card.js"></script>`,
+    scripts: `<script src="/card.js" data-card="${esc(JSON.stringify({ id: c.id }))}"></script>`,
   });
 }
 
@@ -289,7 +288,7 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
     <ul class="team">${team.map((m) => `
       <li>
         <span>${esc(m.name)}<small>${m.stamps} ${m.stamps === 1 ? 'stamp' : 'stamps'} given</small></span>
-        <button type="button" class="secondary share-member" data-name="${esc(m.name)}" data-url="${esc(m.link)}">Send link</button>
+        <button type="button" class="secondary share-member" data-name="${esc(m.name)}" data-url="${esc(m.link)}" aria-label="Send ${esc(m.name)} their link">Send link</button>
         <form method="post" action="/s/${esc(shop.slug)}/team/${esc(m.id)}/remove" class="inline"><button type="submit" class="linklike" aria-label="Remove ${esc(m.name)}">Remove</button></form>
       </li>`).join('')}
     </ul>
@@ -308,9 +307,8 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
 
   ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet. Clients get a web card until it is.</p>'}
 </main>`, {
-    scripts: `<script>window.SHOP = ${json({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl })};</script>
-<script src="/vendor/jsQR.js"></script>
-<script src="/staff.js"></script>`,
+    scripts: `<script src="/vendor/jsQR.js"></script>
+<script src="/staff.js" data-shop="${esc(JSON.stringify({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl }))}"></script>`,
   });
 }
 
@@ -344,6 +342,17 @@ ${foot}`);
 ${foot}`);
 }
 
+function teamLink({ shop, member, token }) {
+  return layout(`${shop.name} team`, `
+<main class="page">
+  <p class="eyebrow">Team</p>
+  <h1>Hi ${esc(member.name)}.</h1>
+  <p class="lead">This is your link to stamp cards at ${esc(shop.name)}. Tap below to sign in on this phone. Keep the link to yourself.</p>
+  <form method="post" action="/t/${esc(token)}" class="stack"><button type="submit">Start stamping</button></form>
+</main>
+${foot}`);
+}
+
 function poster({ shop, qrSvg, joinUrl }) {
   return layout(`${shop.name} poster`, `
 <main class="poster">
@@ -353,13 +362,13 @@ function poster({ shop, qrSvg, joinUrl }) {
   <div class="qr">${qrSvg}</div>
   <p class="poster-cta">Scan to add it to your phone</p>
   <p class="hint">${esc(joinUrl.replace(/^https?:\/\//, ''))}</p>
-  <button type="button" class="no-print" onclick="window.print()">Print poster</button>
+  <button type="button" class="no-print" id="print">Print poster</button>
   <p class="foot">Stampcard</p>
-</main>`, { bodyClass: 'poster-page' });
+</main>`, { bodyClass: 'poster-page', scripts: '<script src="/poster.js"></script>' });
 }
 
 function message(title, text) {
   return layout(title, `<main class="page"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p><p class="stack"><a href="/">Back to start</a></p></main>`);
 }
 
-module.exports = { home, join, card, staffLogin, staff, dashboard, poster, message };
+module.exports = { home, join, card, staffLogin, staff, dashboard, teamLink, poster, message };

@@ -10,6 +10,7 @@ primary_region = 'ewr'
 [env]
   DB_FILE = '/data/app.db'
   PORT = '8080'
+  BASE_URL = 'https://stampcard-5f596b.fly.dev'
 
 [[mounts]]
   source = 'data'

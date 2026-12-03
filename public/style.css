@@ -25,7 +25,7 @@ body {
 }
 a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: clamp(2rem, 7vw, 2.6rem); font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; }
+h1 { overflow-wrap: anywhere; font-size: clamp(2rem, 7vw, 2.6rem); font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; }
 h2 { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; }
 .eyebrow { font-size: .75rem; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; }
 .lead { color: var(--muted); font-size: 1.05rem; margin-top: 12px; }
@@ -34,7 +34,7 @@ h2 { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; }
 
 /* Frame */
 .top { display: flex; justify-content: space-between; align-items: center; max-width: 1080px; margin: 0 auto; padding: 22px 24px; font-size: .9rem; }
-.mark { font-weight: 600; letter-spacing: -0.02em; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; }
+.mark { min-width: 0; overflow-wrap: anywhere; font-weight: 600; letter-spacing: -0.02em; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; }
 .logo { width: 22px; height: 22px; flex: none; fill: var(--bg); }
 .logo rect { fill: var(--ink); }
 .logo .ring { fill: none; stroke: var(--bg); stroke-width: 1.5; }
@@ -62,6 +62,7 @@ button, .btn {
   transition: opacity .15s, transform .1s;
 }
 button:hover, .btn:hover { opacity: .86; }
+button:disabled { opacity: .5; cursor: default; }
 button:active, .btn:active { transform: scale(.985); }
 button:focus-visible, .btn:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 button.secondary, .btn.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
@@ -76,6 +77,7 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 .shoplist { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 10px; }
 .shoplist a { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--field); text-decoration: none; }
 .shoplist .chip { width: 36px; height: 24px; border-radius: 6px; flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent); }
+.shoplist a > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .shoplist b { display: block; font-weight: 600; }
 .shoplist small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .error { color: var(--bad); font-size: .9rem; margin: 18px 0 0; }
@@ -94,7 +96,7 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 .opts .label { grid-column: 1 / -1; }
 .opts .swatches { gap: 8px; }
 .opts .swatches span { width: 28px; height: 28px; }
-.opts input:not([type="radio"]) { height: 44px; border-radius: 12px; padding: 0 12px; font-size: .95rem; }
+.opts input:not([type="radio"]) { height: 44px; border-radius: 12px; padding: 0 12px; font-size: 1rem; }
 .hero-go { grid-area: go; display: grid; gap: 14px; align-content: start; }
 .hero-go .error { margin: 0; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -128,7 +130,7 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 @keyframes caret { 50% { opacity: 0; } }
 .d-btn { height: 40px; line-height: 40px; margin-top: 6px; text-align: center; font-size: 12.5px; font-weight: 550; color: var(--bg); background: var(--ink); border-radius: 999px; transition: transform .15s, opacity .3s; }
 .d-btn.press { transform: scale(.95); opacity: .8; }
-.d-wallet { background: #000; color: #fff; margin-top: 12px; }
+.d-badge { display: block; height: 36px; width: auto; margin: 12px auto 0; }
 .d-status { text-align: center; font-weight: 500; margin-top: 12px; }
 .d-hint { color: var(--muted); font-size: 10.5px; text-align: center; }
 .d-qr { width: 104px; margin: 14px auto 6px; padding: 8px; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
@@ -191,7 +193,8 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 
 /* Client card page */
 .status { text-align: center; margin: 22px 0 0; font-weight: 500; letter-spacing: -0.01em; }
-.wallet-btn { margin-top: 22px; background: #000; color: #fff; border-color: #000; }
+.wallet-badge { display: block; width: fit-content; margin: 22px auto 0; }
+.wallet-badge img { display: block; height: 55px; width: auto; }
 .qr { background: #fff; border-radius: 20px; padding: 18px; width: 208px; margin: 32px auto 14px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
 .qr svg { display: block; width: 100%; height: auto; }
 

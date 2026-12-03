@@ -24,7 +24,7 @@ Without Apple certificates the app runs in web-card mode: everything works, and 
 
 ## Owner sign-in with Google
 
-With `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, owners create and manage their card by signing in with Google, and the sign-up form asks for no PIN. The owner's page at `/s/<shop>` is their dashboard: numbers, the join QR code, the scanner, the client list, and a staff PIN they can set so employees can stamp cards from their own phone.
+With `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, owners create and manage their card by signing in with Google, and the sign-up form asks for no PIN. The owner's page at `/s/<shop>` is their dashboard: numbers, a link and QR code for clients to join, the scanner, the client list, and their team. Each team member gets a personal link that signs them in on their own phone, every stamp records who gave it, and removing someone ends their access at once.
 
 1. In Google Cloud, open APIs & Services, then Credentials, and create an **OAuth client ID** of type Web application.
 2. Add the authorised redirect URI `https://<your-site>/auth/google/callback`.

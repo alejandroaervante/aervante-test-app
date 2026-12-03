@@ -161,9 +161,9 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
 
   const cookiesOf = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
   const get = (path, cookies = []) => fetch(`${url}${path}`, { redirect: 'manual', headers: { Cookie: cookies.join('; ') } });
-  const signIn = async (code, cookies = []) => {
-    const start = await get('/auth/google', cookies);
-    assert.strictEqual(start.status, 302);
+  const signIn = async (code, cookies = [], start = null) => {
+    start = start || await get('/auth/google', cookies);
+    assert.strictEqual(start.status, 303);
     const to = new URL(start.headers.get('location'));
     assert.strictEqual(to.origin, 'https://accounts.google.com');
     assert.strictEqual(to.searchParams.get('redirect_uri'), `${url}/auth/google/callback`);
@@ -177,8 +177,7 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   // No PIN is asked for: the form sends you to Google, then the card is made.
   const made = await fetch(`${url}/shops`, form({ name: 'Fade Room', reward: 'Free cut', stamps: 5, color: '#0b0b0c' }));
   assert.strictEqual(made.status, 303);
-  assert.strictEqual(made.headers.get('location'), '/auth/google');
-  const alice = await signIn('alice', cookiesOf(made));
+  const alice = await signIn('alice', [], made);
   assert.strictEqual(alice.res.status, 303);
   assert.strictEqual(alice.res.headers.get('location'), '/s/fade-room');
   assert.ok(alice.owner);
@@ -208,7 +207,11 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   const page = await (await get('/s/fade-room', [alice.owner])).text();
   const link = new URL(page.match(/data-url="([^"]+\/t\/[^"]+)"/)[1]);
   const memberId = page.match(/team\/([^/]+)\/remove/)[1];
-  const opened = await get(link.pathname);
+  // Opening the link only shows a confirm page; pressing the button signs in.
+  const landing = await get(link.pathname);
+  assert.strictEqual(landing.status, 200);
+  assert.deepStrictEqual(cookiesOf(landing), []);
+  const opened = await fetch(`${url}${link.pathname}`, form({}));
   assert.strictEqual(opened.headers.get('location'), '/s/fade-room');
   const marcus = cookiesOf(opened);
   const staffPage = await (await get('/s/fade-room', marcus)).text();
@@ -220,6 +223,11 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   const stamp = await fetch(`${url}/api/s/fade-room/stamp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: marcus.join('; ') }, body: JSON.stringify({ card }) });
   assert.strictEqual(stamp.status, 200);
   assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Marcus<small>1 stamp given/);
+  // An undone stamp does not count, and unknown or built-in action names are a clean 404.
+  const memberApi = (action) => fetch(`${url}/api/s/fade-room/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: marcus.join('; ') }, body: JSON.stringify({ card }) });
+  assert.strictEqual((await memberApi('unstamp')).status, 200);
+  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Marcus<small>0 stamps given/);
+  assert.strictEqual((await memberApi('constructor')).status, 404);
   assert.strictEqual((await ownerPost(`/s/fade-room/team/${memberId}/remove`, {})).status, 303);
   assert.strictEqual((await get('/api/s/fade-room/clients', marcus)).status, 401);
   assert.strictEqual((await get(link.pathname)).status, 404);
@@ -234,4 +242,19 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   assert.strictEqual((await get('/api/s/fade-room/clients', pinCookie)).status, 200);
   assert.strictEqual((await ownerPost('/s/fade-room/pin', { pin: '' })).status, 303);
   assert.strictEqual((await get('/api/s/fade-room/clients', pinCookie)).status, 401);
+
+  // Hardening: an abandoned sign-up does not create a card on a later plain sign-in,
+  // posts from other sites are refused, a mangled cookie is ignored, and sign-out ends the session.
+  const abandoned = await fetch(`${url}/shops`, form({ name: 'Typo Shpo', reward: 'x', stamps: 5, color: '#0b0b0c' }));
+  const later = await signIn('carol', cookiesOf(abandoned));
+  assert.strictEqual(later.res.headers.get('location'), '/dashboard');
+  assert.strictEqual((await get('/s/typo-shpo')).status, 404);
+  const foreign = await fetch(`${url}/logout`, { ...form({}), headers: { ...form({}).headers, Origin: 'https://evil.example', Cookie: alice.owner } });
+  assert.strictEqual(foreign.status, 403);
+  assert.strictEqual((await get('/', ['owner=abc.' + 'é'.repeat(43)])).status, 200);
+  const home = await get('/');
+  assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.strictEqual(home.headers.get('cache-control'), 'no-store');
+  assert.strictEqual((await fetch(`${url}/logout`, { ...form({}), headers: { ...form({}).headers, Cookie: alice.owner } })).status, 303);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice.owner])).status, 401);
 });

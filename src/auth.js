@@ -56,18 +56,23 @@ function hasSession(req, shop) {
 // ---- Owner sessions and small signed cookies ----
 
 const mac = (text) => crypto.createHmac('sha256', SECRET).update(text).digest('base64url');
-const sameMac = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+function sameMac(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
 const cookieOptions = (req, maxAge) => ({ httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge });
 
 // Packs a small object into a tamper-proof cookie value that expires.
-function seal(data, ttlMs) {
+// The cookie's name is part of what is signed, so one kind of cookie cannot stand in for another.
+function seal(name, data, ttlMs) {
   const body = Buffer.from(JSON.stringify({ ...data, exp: Date.now() + ttlMs })).toString('base64url');
-  return `${body}.${mac(`seal.${body}`)}`;
+  return `${body}.${mac(`seal.${name}.${body}`)}`;
 }
 
-function unseal(raw) {
+function unseal(name, raw) {
   const [body, sig] = String(raw || '').split('.');
-  if (!body || !sig || !sameMac(sig, mac(`seal.${body}`))) return null;
+  if (!body || !sig || !sameMac(sig, mac(`seal.${name}.${body}`))) return null;
   try {
     const data = JSON.parse(Buffer.from(body, 'base64url').toString());
     return data.exp > Date.now() ? data : null;
@@ -77,33 +82,41 @@ function unseal(raw) {
 }
 
 function setSealed(req, res, name, data, ttlMs) {
-  res.cookie(name, seal(data, ttlMs), cookieOptions(req, ttlMs));
+  res.cookie(name, seal(name, data, ttlMs), cookieOptions(req, ttlMs));
 }
 
-const readSealed = (req, name) => unseal(parseCookies(req)[name]);
+const readSealed = (req, name) => unseal(name, parseCookies(req)[name]);
 
-function startOwnerSession(req, res, ownerId) {
-  setSealed(req, res, 'owner', { id: ownerId }, SESSION_MS);
+function clearCookie(req, res, name) {
+  res.clearCookie(name, { httpOnly: true, sameSite: 'lax', secure: req.secure });
 }
 
-const ownerId = (req) => readSealed(req, 'owner')?.id || null;
+// `version` rises each time the owner signs out, which ends every older session.
+function startOwnerSession(req, res, owner) {
+  setSealed(req, res, 'owner', { id: owner.id, v: owner.session_version || 0 }, SESSION_MS);
+}
+
+const ownerSession = (req) => readSealed(req, 'owner');
 
 // Tiny in-memory limiter: at most `max` hits per `windowMs` per key.
 function limiter(max, windowMs) {
   const hits = new Map();
+  const recent = (key, now) => (hits.get(key) || []).filter((t) => now - t < windowMs);
+  // Forget keys that have gone quiet so the map cannot grow without limit.
+  const sweep = setInterval(() => {
+    const now = Date.now();
+    for (const key of hits.keys()) if (recent(key, now).length === 0) hits.delete(key);
+  }, windowMs);
+  sweep.unref();
   return {
     blocked(key) {
-      const now = Date.now();
-      const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
-      hits.set(key, list);
-      return list.length >= max;
+      return recent(key, Date.now()).length >= max;
     },
     hit(key) {
-      const list = hits.get(key) || [];
-      list.push(Date.now());
-      hits.set(key, list);
+      const now = Date.now();
+      hits.set(key, [...recent(key, now), now]);
     },
   };
 }
 
-module.exports = { randomId, hashPin, checkPin, startSession, hasSession, limiter, setSealed, readSealed, startOwnerSession, ownerId };
+module.exports = { randomId, hashPin, checkPin, startSession, hasSession, limiter, setSealed, readSealed, clearCookie, parseCookies, sameMac, startOwnerSession, ownerSession };

@@ -15,10 +15,34 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  // Response hardening: nothing private is cached, pages cannot be framed, and only our own scripts run.
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
+    });
+    if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+  // Changes must come from our own pages. Apple's Wallet service calls /wallet/ directly and is exempt.
+  app.use((req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.path.startsWith('/wallet/')) return next();
+    const site = req.get('sec-fetch-site');
+    const origin = req.get('origin');
+    let foreign = !!site && site !== 'same-origin' && site !== 'none';
+    if (!foreign && origin) {
+      try { foreign = new URL(origin).host !== req.get('host'); } catch { foreign = true; }
+    }
+    if (foreign) return res.status(403).send(views.message('Request blocked', 'That request did not come from this site.'));
+    next();
+  });
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(express.json({ limit: '10kb' }));
   app.use(express.static(path.join(__dirname, 'public')));
-  app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'jsqr', 'dist')));
+  app.get('/vendor/jsQR.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules', 'jsqr', 'dist', 'jsQR.js')));
+  // Everything below is a page or API answer that may hold private data.
+  app.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'inter', 'files'), { maxAge: '30d', immutable: true }));
 
   const q = {
@@ -41,8 +65,11 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     memberByToken: db.prepare('SELECT * FROM members WHERE token = ? AND removed_at IS NULL'),
     insertMember: db.prepare('INSERT INTO members (id, shop_id, name, token, created_at) VALUES (?,?,?,?,?)'),
     removeMember: db.prepare('UPDATE members SET removed_at = ? WHERE id = ? AND shop_id = ?'),
-    stampsBy: db.prepare(`SELECT e.by AS who, COUNT(*) AS stamps FROM events e JOIN cards c ON c.id = e.card_id
-      WHERE c.shop_id = ? AND e.type = 'stamp' GROUP BY e.by`),
+    // Stamps a person gave, less the ones they took back.
+    stampsBy: db.prepare(`SELECT e.by AS who, SUM(CASE e.type WHEN 'stamp' THEN 1 ELSE -1 END) AS stamps
+      FROM events e JOIN cards c ON c.id = e.card_id
+      WHERE c.shop_id = ? AND e.type IN ('stamp', 'unstamp') GROUP BY e.by`),
+    bumpOwnerSession: db.prepare('UPDATE owners SET session_version = session_version + 1 WHERE id = ?'),
     stats: db.prepare('SELECT COUNT(*) AS members, COALESCE(SUM(visits),0) AS visits, COALESCE(SUM(rewards),0) AS rewards FROM cards WHERE shop_id = ?'),
     searchCards: db.prepare(`SELECT id, name, phone, stamps, visits, rewards FROM cards
       WHERE shop_id = ? AND (name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 25`),
@@ -57,6 +84,18 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   const baseUrl = (req) => (env.BASE_URL || env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   const qrSvg = (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
   const pinLimit = auth.limiter(5, 15 * 60 * 1000);
+  // Caps wrong PINs per shop however many addresses they come from.
+  const shopPinLimit = auth.limiter(20, 60 * 60 * 1000);
+  // Trims to a length without cutting an emoji in half.
+  // The 0-9 value of a decimal digit from any script: such digits sit in runs of ten in Unicode.
+  const digitValue = (d) => {
+    const code = d.codePointAt(0);
+    for (let base = code; base > code - 10; base--) {
+      if (!/\p{Nd}/u.test(String.fromCodePoint(base - 1))) return code - base;
+    }
+    return 0;
+  };
+  const clip = (value, max) => Array.from(String(value || '').trim()).slice(0, max).join('').trim();
   const formLimit = auth.limiter(30, 60 * 1000);
 
   const publicCard = (shop, card) => ({
@@ -79,8 +118,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // The signed-in owner, if their account still exists.
   const currentOwner = (req) => {
-    const id = auth.ownerId(req);
-    return id ? q.ownerById.get(id) || null : null;
+    const session = auth.ownerSession(req);
+    const owner = session ? q.ownerById.get(session.id) : null;
+    return owner && owner.session_version === (session.v || 0) ? owner : null;
   };
   const ownsShop = (req, shop) => !!shop.owner_id && currentOwner(req)?.id === shop.owner_id;
   // Owners manage their own shops; staff get in with the shop's PIN.
@@ -137,8 +177,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   app.post('/shops', throttleForms, (req, res) => {
     const b = req.body || {};
-    const name = String(b.name || '').trim().slice(0, 40);
-    const reward = String(b.reward || '').trim().slice(0, 40);
+    const name = clip(b.name, 40);
+    const reward = clip(b.reward, 40);
     const stamps = Number(b.stamps);
     const color = String(b.color || '');
     const pin = String(b.pin || '');
@@ -154,8 +194,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       // With Google sign-in on, the card belongs to an account instead of a PIN.
       const owner = currentOwner(req);
       if (owner) return res.redirect(303, `/s/${createShop(details, { ownerId: owner.id }).slug}`);
-      auth.setSealed(req, res, 'pending_shop', details, 15 * 60 * 1000);
-      return res.redirect(303, '/auth/google');
+      return startGoogle(req, res, details);
     }
 
     if (!/^\d{4,8}$/.test(pin)) return fail('The staff PIN must be 4 to 8 digits.');
@@ -169,19 +208,25 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   const googleRedirect = (req) => `${baseUrl(req)}/auth/google/callback`;
   const signInFailed = (res, why) => res.status(400).send(views.message('Sign-in did not finish', why));
 
+  // Sends the browser to Google. A card being created rides inside the same signed cookie
+  // as the sign-in's state, so only this sign-in can finish it.
+  function startGoogle(req, res, shop = null) {
+    const state = auth.randomId(16);
+    auth.setSealed(req, res, 'oauth_state', { state, shop }, 10 * 60 * 1000);
+    res.redirect(303, google.authUrl(googleCfg, googleRedirect(req), state));
+  }
+
   app.get('/auth/google', (req, res) => {
     if (!googleCfg) return res.status(404).send(views.message('Not available', 'Google sign-in is not set up on this site yet.'));
-    const state = auth.randomId(16);
-    auth.setSealed(req, res, 'oauth_state', { state }, 10 * 60 * 1000);
-    res.redirect(302, google.authUrl(googleCfg, googleRedirect(req), state));
+    startGoogle(req, res);
   });
 
   app.get('/auth/google/callback', async (req, res) => {
     if (!googleCfg) return res.status(404).send(views.message('Not available', 'Google sign-in is not set up on this site yet.'));
-    const expected = auth.readSealed(req, 'oauth_state')?.state;
-    res.clearCookie('oauth_state');
+    const pending = auth.readSealed(req, 'oauth_state');
+    auth.clearCookie(req, res, 'oauth_state');
     if (req.query.error) return signInFailed(res, 'Google sign-in was cancelled. Go back and try again.');
-    if (!expected || req.query.state !== expected || !req.query.code) return signInFailed(res, 'That sign-in link expired. Go back and try again.');
+    if (!pending || req.query.state !== pending.state || !req.query.code) return signInFailed(res, 'That sign-in link expired. Go back and try again.');
 
     let profile;
     try {
@@ -195,15 +240,13 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (owner) {
       q.touchOwner.run(profile.email, profile.name, owner.id);
     } else {
-      owner = { id: auth.randomId(12) };
-      q.insertOwner.run(owner.id, profile.sub, profile.email, profile.name, Date.now());
+      q.insertOwner.run(auth.randomId(12), profile.sub, profile.email, profile.name, Date.now());
+      owner = q.ownerBySub.get(profile.sub);
     }
-    auth.startOwnerSession(req, res, owner.id);
+    auth.startOwnerSession(req, res, owner);
 
     // Finish the card they were making before being sent to Google.
-    const pending = auth.readSealed(req, 'pending_shop');
-    res.clearCookie('pending_shop');
-    if (pending) return res.redirect(303, `/s/${createShop(pending, { ownerId: owner.id }).slug}`);
+    if (pending.shop) return res.redirect(303, `/s/${createShop(pending.shop, { ownerId: owner.id }).slug}`);
     res.redirect(303, '/dashboard');
   });
 
@@ -215,8 +258,13 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     res.send(views.dashboard({ owner, shops: shops.map((shop) => ({ shop, stats: q.stats.get(shop.id) })) }));
   });
 
+  // Signing out ends this owner's sessions everywhere and drops any staff access held by this browser.
   app.post('/logout', (req, res) => {
-    res.clearCookie('owner');
+    const owner = currentOwner(req);
+    if (owner) q.bumpOwnerSession.run(owner.id);
+    for (const name of Object.keys(auth.parseCookies(req))) {
+      if (name === 'owner' || name.startsWith('member_') || name.startsWith('staff_')) auth.clearCookie(req, res, name);
+    }
     res.redirect(303, '/');
   });
 
@@ -225,8 +273,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   app.get('/j/:slug', loadShop, (req, res) => res.send(views.join({ shop: req.shop })));
 
   app.post('/j/:slug', loadShop, throttleForms, (req, res) => {
-    const name = String(req.body?.name || '').trim().slice(0, 40);
-    const phone = String(req.body?.phone || '').replace(/\D/g, '');
+    const name = clip(req.body?.name, 40);
+    // Accept digits typed in any script (for example Arabic-Indic), then keep digits only.
+    const phone = String(req.body?.phone || '').normalize('NFKD').replace(/\p{Nd}/gu, (d) => String(digitValue(d))).replace(/\D/g, '');
     const fail = (error) => res.status(400).send(views.join({ shop: req.shop, error, values: { name, phone: req.body?.phone } }));
     if (!name) return fail('Enter your first name.');
     if (phone.length < 7 || phone.length > 15) return fail('Enter a valid mobile number.');
@@ -307,7 +356,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   // ---- Team: each person gets their own link, and the owner can remove it ----
 
   app.post('/s/:slug/team', loadShop, requireOwner, (req, res) => {
-    const name = String(req.body?.name || '').trim().slice(0, 30);
+    const name = clip(req.body?.name, 30);
     if (name && q.membersByShop.all(req.shop.id).length < 50) {
       q.insertMember.run(auth.randomId(8), req.shop.id, name, auth.randomId(24), Date.now());
     }
@@ -319,22 +368,37 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     res.redirect(303, `/s/${req.shop.slug}#team`);
   });
 
-  // A team member opens their personal link once and stays signed in on that phone.
-  app.get('/t/:token', (req, res) => {
+  // A team member opens their personal link and confirms. Signing in takes the button press,
+  // so link previews and other sites cannot do it for them.
+  const memberFromLink = (req) => {
     const member = q.memberByToken.get(String(req.params.token));
     const shop = member ? q.shopById.get(member.shop_id) : null;
-    if (!shop) return res.status(404).send(views.message('Link not active', 'This team link has been removed. Ask the owner for a new one.'));
-    auth.setSealed(req, res, `member_${shop.id}`, { id: member.id }, MEMBER_MS);
-    res.redirect(303, `/s/${shop.slug}`);
+    return shop ? { member, shop } : null;
+  };
+  const linkGone = (res) => res.status(404).send(views.message('Link not active', 'This team link has been removed. Ask the owner for a new one.'));
+
+  app.get('/t/:token', (req, res) => {
+    const found = memberFromLink(req);
+    if (!found) return linkGone(res);
+    if (currentMember(req, found.shop)?.id === found.member.id) return res.redirect(303, `/s/${found.shop.slug}`);
+    res.send(views.teamLink({ shop: found.shop, member: found.member, token: String(req.params.token) }));
+  });
+
+  app.post('/t/:token', (req, res) => {
+    const found = memberFromLink(req);
+    if (!found) return linkGone(res);
+    auth.setSealed(req, res, `member_${found.shop.id}`, { id: found.member.id }, MEMBER_MS);
+    res.redirect(303, `/s/${found.shop.slug}`);
   });
 
   app.post('/s/:slug/login', loadShop, (req, res) => {
     const key = `${req.shop.id}:${req.ip}`;
-    if (pinLimit.blocked(key)) {
+    if (pinLimit.blocked(key) || shopPinLimit.blocked(req.shop.id)) {
       return res.status(429).send(views.staffLogin({ ...loginOptions(req.shop), error: 'Too many wrong PINs. Try again in 15 minutes.' }));
     }
     if (!auth.checkPin(req.body?.pin || '', req.shop.pin_hash)) {
       pinLimit.hit(key);
+      shopPinLimit.hit(req.shop.id);
       return res.status(401).send(views.staffLogin({ ...loginOptions(req.shop), error: 'That PIN is not right.' }));
     }
     auth.startSession(req, res, req.shop);
@@ -383,7 +447,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   };
 
   app.post('/api/s/:slug/:action', loadShop, requireStaff, (req, res, next) => {
-    const action = actions[req.params.action];
+    const action = Object.hasOwn(actions, req.params.action) ? actions[req.params.action] : null;
     if (!action) return next();
     const card = cardFromBody(req);
     if (!card) return res.status(404).json({ error: 'That is not a card for this shop.' });
@@ -404,7 +468,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   function walletAuth(req, res, next) {
     const card = q.cardById.get(String(req.params.serial));
     const token = (req.get('authorization') || '').replace(/^ApplePass\s+/i, '');
-    if (!walletCfg || req.params.passType !== walletCfg.passTypeId || !card || token !== card.auth_token) {
+    if (!walletCfg || req.params.passType !== walletCfg.passTypeId || !card || !auth.sameMac(token, card.auth_token)) {
       return res.sendStatus(401);
     }
     req.card = card;
@@ -425,6 +489,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   });
 
   app.get('/wallet/v1/devices/:device/registrations/:passType', (req, res) => {
+    if (!walletCfg || req.params.passType !== walletCfg.passTypeId) return res.sendStatus(404);
     const since = Number(req.query.passesUpdatedSince) || 0;
     const rows = q.updatedForDevice.all(req.params.device, since);
     if (rows.length === 0) return res.sendStatus(204);
@@ -441,14 +506,20 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   });
 
   app.post('/wallet/v1/log', (req, res) => {
-    for (const line of (req.body?.logs || []).slice(0, 20)) console.warn('Wallet log:', String(line).slice(0, 500));
+    if (!walletCfg) return res.sendStatus(404);
+    const logs = Array.isArray(req.body?.logs) ? req.body.logs : [];
+    for (const line of logs.slice(0, 20)) console.warn('Wallet log:', String(line).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 500));
     res.sendStatus(200);
   });
 
   app.use((req, res) => res.status(404).send(views.message('Page not found', 'That page does not exist.')));
   app.use((err, req, res, next) => {
-    console.error(err);
-    res.status(500).send(views.message('Something went wrong', 'Please try again.'));
+    // Bad input from the browser (broken encoding, invalid JSON, oversized body) is a 4xx, not our failure.
+    const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+    if (status === 500) console.error(err);
+    const text = status === 500 ? 'Please try again.' : 'That request could not be read.';
+    if (req.path.startsWith('/api/')) return res.status(status).json({ error: text });
+    res.status(status).send(views.message(status === 500 ? 'Something went wrong' : 'Bad request', text));
   });
 
   app.locals.db = db;

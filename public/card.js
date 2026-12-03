@@ -1,5 +1,6 @@
 // Keeps the web card in step with the shop's scanner, and offers Apple Wallet on Apple devices.
 (function () {
+  var CARD = JSON.parse(document.currentScript.dataset.card);
   var wallet = document.getElementById('wallet');
   if (wallet && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) wallet.hidden = false;
 
@@ -24,7 +25,7 @@
 
   function refresh() {
     if (document.hidden) return;
-    fetch('/api/cards/' + encodeURIComponent(window.CARD.id))
+    fetch('/api/cards/' + encodeURIComponent(CARD.id))
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (card) { if (card) render(card); })
       .catch(function () {});
