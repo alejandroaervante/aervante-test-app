@@ -38,6 +38,9 @@ ${scripts}
 </html>`;
 }
 
+const GOOGLE_G = '<svg class="g" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>';
+const signOut = '<form method="post" action="/logout" class="inline"><button type="submit" class="linklike">Sign out</button></form>';
+
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
 const foot = `<footer class="foot"><a class="mark" href="/">${LOGO}Stampcard</a></footer>`;
 
@@ -97,10 +100,10 @@ function demoCard(id, stamps) {
 // The two steps, each played out on the app's own screens. home.js runs the loops.
 const DEMO = `
   <section class="demo" id="demo">
-    <p class="eyebrow">See it in action</p>
+    <h2>How it works</h2>
     <ol class="steps">
       <li>
-        <div class="step-text"><h3>Clients add the card</h3><p>They scan your code, enter a name and number, and the card is on their phone.</p></div>
+        <div class="step-text"><h3>Clients add the card</h3><p>They scan your code and enter a name and number. The card is then on their phone.</p></div>
         <div class="phone" data-demo="join" aria-hidden="true"><div class="screen">
           <div class="scene s-join">
             <small class="d-eyebrow">Loyalty card</small>
@@ -120,7 +123,7 @@ const DEMO = `
         </div></div>
       </li>
       <li>
-        <div class="step-text"><h3>Scan to stamp</h3><p>Open the scanner on any phone or tablet. When the card is full, redeem it and it starts again.</p></div>
+        <div class="step-text"><h3>You scan to stamp</h3><p>Open the scanner on any phone or tablet. When a card is full, redeem it and it starts again.</p></div>
         <div class="phone" data-demo="scan" aria-hidden="true"><div class="screen">
           <div class="scene s-scan">
             <div class="d-finder"><div class="d-target">${DEMO_QR}</div><div class="beam"></div></div>
@@ -138,7 +141,7 @@ const DEMO = `
   </section>
 `;
 
-function home({ error, values = {}, needsCode }) {
+function home({ error, values = {}, needsCode, google = false, signedIn = false }) {
   const color = COLORS.some(([hex]) => hex === values.color) ? values.color : COLORS[0][0];
   const stamps = Number(values.stamps) >= 3 && Number(values.stamps) <= 12 ? Number(values.stamps) : 8;
   const sample = {
@@ -146,50 +149,46 @@ function home({ error, values = {}, needsCode }) {
     card: { name: 'Alex', stamps: 3 },
   };
   return layout('Stampcard: loyalty cards for Apple Wallet', `
-<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a><a href="#create">Create my card</a></header>
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signedIn ? '<a href="/dashboard">My dashboard</a>' : google ? '<a href="/auth/google">Sign in</a>' : '<a href="#create">Create my card</a>'}</header>
 <main class="home">
-  <section class="hero" id="create">
+  <form class="hero" id="create" method="post" action="/shops">
     <div class="hero-copy">
       <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
-      <p class="lead">Regulars scan once and carry your card on their phone. You stamp it with your camera. No app, no paper, no hardware.</p>
+      <p class="lead">Your regulars scan a code once and keep your card on their phone. You add a stamp with your phone's camera.</p>
     </div>
-    <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card)}</div>
-    <div class="signup">
-      <h2>Make yours now. It takes a minute.</h2>
-      ${errorBox(error)}
-      <form method="post" action="/shops">
-        <label>Business name
-          <input name="name" required maxlength="40" autocomplete="organization" placeholder="Fade Room" value="${esc(values.name)}">
+
+    <div class="hero-card">
+      <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card)}</div>
+      <div class="opts">
+        <label>Reward
+          <input name="reward" required maxlength="40" value="${esc(values.reward ?? 'Free visit')}">
         </label>
-        <div class="pair">
-          <label>Reward
-            <input name="reward" required maxlength="40" value="${esc(values.reward ?? 'Free visit')}">
-          </label>
-          <label>Visits to earn it
-            <input name="stamps" type="number" inputmode="numeric" min="3" max="12" required value="${stamps}">
-          </label>
-        </div>
-        <div class="label" role="radiogroup" aria-label="Card colour">Card colour
+        <label>Visits
+          <input name="stamps" type="number" inputmode="numeric" min="3" max="12" required value="${stamps}">
+        </label>
+        <div class="label" role="radiogroup" aria-label="Card colour">Colour
           <div class="swatches">${COLORS.map(([hex, name]) => `
             <label title="${name}"><input type="radio" name="color" value="${hex}"${hex === color ? ' checked' : ''} aria-label="${name}"><span style="background:${hex}"></span></label>`).join('')}
           </div>
         </div>
-        <label>Choose a staff PIN, 4 to 8 digits
-          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password">
-        </label>
-        ${needsCode ? `<label>Invite code
-          <input name="code" required autocomplete="off">
-        </label>` : ''}
-        <button type="submit">Create my card</button>
-      </form>
-      <p class="hint assure">No payment details. No app for you or your clients.</p>
+      </div>
     </div>
-  </section>
+
+    <div class="hero-go">
+      ${errorBox(error)}
+      <label>Business name
+        <input name="name" required maxlength="40" autocomplete="organization" placeholder="Fade Room" value="${esc(values.name)}">
+      </label>
+      ${google ? '' : `<label>Staff PIN, 4 to 8 digits
+        <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password">
+      </label>`}
+      ${needsCode ? `<label>Invite code
+        <input name="code" required autocomplete="off">
+      </label>` : ''}
+      ${google && !signedIn ? `<button type="submit" class="google">${GOOGLE_G}Continue with Google</button>` : '<button type="submit">Create card</button>'}
+    </div>
+  </form>
 ${DEMO}
-  <section class="closer">
-    <h2>Your regulars are one scan away.</h2>
-    <a class="btn" href="#create">Create my card</a>
-  </section>
 </main>
 ${foot}`, { scripts: '<script src="/home.js"></script>' });
 }
@@ -230,25 +229,26 @@ ${foot}`, {
   });
 }
 
-function staffLogin({ shop, error }) {
-  return layout(`${shop.name} staff`, `
+function staffLogin({ shop, error, google = false, hasPin = true }) {
+  return layout(`${shop.name} sign in`, `
 <main class="page">
-  <p class="eyebrow">Staff</p>
+  <p class="eyebrow">Sign in</p>
   <h1>${esc(shop.name)}</h1>
-  <form method="post" action="/s/${esc(shop.slug)}/login" class="stack">
-    <label>Staff PIN
-      <input name="pin" type="password" inputmode="numeric" required autofocus autocomplete="current-password">
+  ${google ? `<a class="btn google stack" href="/auth/google">${GOOGLE_G}Owner: continue with Google</a>` : ''}
+  ${hasPin ? `<form method="post" action="/s/${esc(shop.slug)}/login" class="stack">
+    <label>${google ? 'Staff: enter the PIN' : 'Staff PIN'}
+      <input name="pin" type="password" inputmode="numeric" required autocomplete="current-password">
     </label>
-    <button type="submit">Sign in</button>
-  </form>
+    <button type="submit"${google ? ' class="secondary"' : ''}>Sign in</button>
+  </form>` : ''}
   ${errorBox(error)}
 </main>
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, joinQr, walletEnabled }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shopCount = 0, hasPin = true, pinSaved = false }) {
   return layout(`${shop.name} scanner`, `
-<header class="top"><span class="mark">${esc(shop.name)}</span><a href="/s/${esc(shop.slug)}/poster">QR poster</a></header>
+<header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
 <main class="page" style="padding-top:8px">
   <div class="figures">
     <span><b id="stat-members">${stats.members}</b>Members</span>
@@ -256,7 +256,7 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled }) {
     <span><b id="stat-rewards">${stats.rewards}</b>Rewards</span>
   </div>
 
-  <details class="joincode">
+  <details class="joincode"${stats.members === 0 ? ' open' : ''}>
     <summary>New client? Show the join code</summary>
     <div class="qr">${joinQr}</div>
     <p class="hint">They scan this with their phone camera to get their card. <a href="/s/${esc(shop.slug)}/poster">Print it as a poster</a></p>
@@ -275,6 +275,17 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled }) {
     <ul id="clients" class="clients"></ul>
   </section>
 
+  ${owner ? `<section class="section" id="staff-access">
+    <h2>Staff access</h2>
+    <p class="hint">${hasPin ? 'Your staff sign in on their own phone at this page with the PIN. Save a new one to change it, or save it empty to switch it off.' : 'Only you can open this page right now. Set a PIN so staff can stamp cards from their own phone.'}</p>
+    ${pinSaved ? '<p class="saved" role="status">Saved.</p>' : ''}
+    <form method="post" action="/s/${esc(shop.slug)}/pin" class="pinform">
+      <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" placeholder="${hasPin ? 'New PIN' : '4 to 8 digits'}" autocomplete="new-password" aria-label="Staff PIN">
+      <button type="submit" class="secondary">${hasPin ? 'Update' : 'Set PIN'}</button>
+    </form>
+    <p class="hint owner-line">Signed in as ${esc(owner.email || owner.name)}. ${shopCount > 1 ? '<a href="/dashboard">All my cards</a> · ' : ''}<a href="/#create">Create another card</a></p>
+  </section>` : ''}
+
   ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet. Clients get a web card until it is.</p>'}
   <p class="hint share">Clients join at <a href="${esc(joinUrl)}">${esc(joinUrl.replace(/^https?:\/\//, ''))}</a></p>
 </main>`, {
@@ -282,6 +293,24 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled }) {
 <script src="/vendor/jsQR.js"></script>
 <script src="/staff.js"></script>`,
   });
+}
+
+function dashboard({ owner, shops }) {
+  return layout('Your cards', `
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signOut}</header>
+<main class="page">
+  <p class="eyebrow">Dashboard</p>
+  <h1>Your cards</h1>
+  <ul class="shoplist">${shops.map(({ shop, stats }) => `
+    <li><a href="/s/${esc(shop.slug)}">
+      <span class="chip" style="background:${esc(shop.color)}"></span>
+      <span><b>${esc(shop.name)}</b><small>${stats.members} members · ${stats.visits} visits · ${stats.rewards} rewards</small></span>
+    </a></li>`).join('')}
+  </ul>
+  <a class="btn secondary stack" href="/#create">Create another card</a>
+  <p class="hint stack">Signed in as ${esc(owner.email || owner.name)}.</p>
+</main>
+${foot}`);
 }
 
 function poster({ shop, qrSvg, joinUrl }) {
@@ -302,4 +331,4 @@ function message(title, text) {
   return layout(title, `<main class="page"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p><p class="stack"><a href="/">Back to start</a></p></main>`);
 }
 
-module.exports = { home, join, card, staffLogin, staff, poster, message };
+module.exports = { home, join, card, staffLogin, staff, dashboard, poster, message };

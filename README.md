@@ -4,7 +4,7 @@ Loyalty stamp cards for service businesses (barbers, detailers, salons) that liv
 
 ## How it works
 
-1. **Shop signs up** at `/` with a name, reward, number of visits, card colour and staff PIN, and sees the card take shape as they type.
+1. **Shop signs up** at `/` with a name, reward, number of visits and card colour, and sees the card take shape as they type. They sign in with Google, or choose a staff PIN if Google sign-in is not set up.
 2. **Shop prints the QR poster** from the scanner page.
 3. **Client scans the poster**, enters a name and mobile number, and gets a card. On an iPhone they tap "Add to Apple Wallet".
 4. **Staff scan the client's card** at `/s/<shop>` to add a stamp. The card updates on the client's phone, with a lock-screen message.
@@ -21,6 +21,16 @@ npm test
 ```
 
 Without Apple certificates the app runs in web-card mode: everything works, and the card is a web page instead of a Wallet pass. The phone camera only works over HTTPS (or on localhost), so test the scanner on a deployed copy.
+
+## Owner sign-in with Google
+
+With `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, owners create and manage their card by signing in with Google, and the sign-up form asks for no PIN. The owner's page at `/s/<shop>` is their dashboard: numbers, the join QR code, the scanner, the client list, and a staff PIN they can set so employees can stamp cards from their own phone.
+
+1. In Google Cloud, open APIs & Services, then Credentials, and create an **OAuth client ID** of type Web application.
+2. Add the authorised redirect URI `https://<your-site>/auth/google/callback`.
+3. Set the client ID and secret as environment variables on your host.
+
+Without those variables the app falls back to the staff PIN at sign-up. Shops made that way keep working with their PIN.
 
 ## Connect Apple Wallet
 
@@ -52,7 +62,7 @@ For real use, any host that runs Node and gives you HTTPS and a persistent disk 
 
 - **No phone verification:** entering a number that already joined returns that card, so anyone who knows a client's number can open their card.
 - **Apple only:** Android clients get the web card. Google Wallet is not built yet.
-- **No billing or owner accounts:** a shop is protected by its staff PIN only, and the PIN cannot be reset from the site.
+- **No billing:** nothing charges shops yet. Shops made without Google sign-in are protected by their staff PIN only, and that PIN cannot be reset from the site.
 - **English only:** the pages are not translated, though names and phone numbers from any country work.
 - **Single server:** data is one SQLite file, and login throttling is held in memory.
 - **Wallet button:** it is a plain black button. Apple asks for its official "Add to Apple Wallet" badge before a public launch.

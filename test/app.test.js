@@ -151,3 +151,55 @@ test('signed pass and Wallet web service', async (t) => {
   assert.strictEqual((await fetch(reg, { method: 'DELETE', headers: { Authorization: `ApplePass ${token}` } })).status, 200);
   assert.strictEqual((await fetch(listUrl)).status, 204);
 });
+
+test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => {
+  // Stands in for Google: the "code" decides who signed in.
+  const googleExchange = async (cfg, code) => ({ sub: `sub-${code}`, email: `${code}@example.com`, name: code });
+  const env = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret' };
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env, googleExchange }));
+  t.after(() => server.close());
+
+  const cookiesOf = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+  const get = (path, cookies = []) => fetch(`${url}${path}`, { redirect: 'manual', headers: { Cookie: cookies.join('; ') } });
+  const signIn = async (code, cookies = []) => {
+    const start = await get('/auth/google', cookies);
+    assert.strictEqual(start.status, 302);
+    const to = new URL(start.headers.get('location'));
+    assert.strictEqual(to.origin, 'https://accounts.google.com');
+    assert.strictEqual(to.searchParams.get('redirect_uri'), `${url}/auth/google/callback`);
+    const back = await get(`/auth/google/callback?code=${code}&state=${to.searchParams.get('state')}`, [...cookies, ...cookiesOf(start)]);
+    return { res: back, owner: cookiesOf(back).find((c) => c.startsWith('owner=')) };
+  };
+
+  assert.match(await (await get('/')).text(), /Continue with Google/);
+  assert.doesNotMatch(await (await get('/')).text(), /name="pin"/);
+
+  // No PIN is asked for: the form sends you to Google, then the card is made.
+  const made = await fetch(`${url}/shops`, form({ name: 'Fade Room', reward: 'Free cut', stamps: 5, color: '#0b0b0c' }));
+  assert.strictEqual(made.status, 303);
+  assert.strictEqual(made.headers.get('location'), '/auth/google');
+  const alice = await signIn('alice', cookiesOf(made));
+  assert.strictEqual(alice.res.status, 303);
+  assert.strictEqual(alice.res.headers.get('location'), '/s/fade-room');
+  assert.ok(alice.owner);
+
+  // The owner gets the dashboard and the API; a stranger and another owner do not.
+  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Staff access/);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice.owner])).status, 200);
+  assert.strictEqual((await get('/api/s/fade-room/clients')).status, 401);
+  const bob = await signIn('bob');
+  assert.strictEqual(bob.res.headers.get('location'), '/dashboard');
+  assert.strictEqual((await get('/api/s/fade-room/clients', [bob.owner])).status, 401);
+  assert.strictEqual((await fetch(`${url}/s/fade-room/pin`, { ...form({ pin: '2468' }), headers: { ...form({}).headers, Cookie: bob.owner } })).status, 403);
+
+  // Signing in again later lands on the same card; a forged state is refused.
+  assert.strictEqual((await signIn('alice')).res.headers.get('location'), '/dashboard');
+  assert.strictEqual((await get('/dashboard', [alice.owner])).headers.get('location'), '/s/fade-room');
+  assert.strictEqual((await get('/auth/google/callback?code=alice&state=forged')).status, 400);
+
+  // Staff cannot get in until the owner sets a PIN.
+  assert.strictEqual((await fetch(`${url}/s/fade-room/login`, form({ pin: '2468' }))).status, 401);
+  const setPin = await fetch(`${url}/s/fade-room/pin`, { ...form({ pin: '2468' }), headers: { ...form({}).headers, Cookie: alice.owner } });
+  assert.strictEqual(setPin.status, 303);
+  assert.strictEqual((await fetch(`${url}/s/fade-room/login`, form({ pin: '2468' }))).status, 303);
+});

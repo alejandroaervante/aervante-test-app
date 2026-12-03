@@ -4,11 +4,13 @@ const QRCode = require('qrcode');
 const { openDb } = require('./src/db');
 const auth = require('./src/auth');
 const wallet = require('./src/wallet');
+const google = require('./src/google');
 const views = require('./src/views');
 
-function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env } = {}) {
+function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange } = {}) {
   const db = openDb(dbFile);
   const walletCfg = wallet.loadConfig(env);
+  const googleCfg = google.loadConfig(env);
   const signupCode = env.SIGNUP_CODE || '';
   const app = express();
   app.set('trust proxy', 1);
@@ -22,7 +24,13 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   const q = {
     shopBySlug: db.prepare('SELECT * FROM shops WHERE slug = ?'),
     shopById: db.prepare('SELECT * FROM shops WHERE id = ?'),
-    insertShop: db.prepare('INSERT INTO shops (id, slug, name, reward, stamps_required, color, pin_hash, created_at) VALUES (?,?,?,?,?,?,?,?)'),
+    insertShop: db.prepare('INSERT INTO shops (id, slug, name, reward, stamps_required, color, pin_hash, created_at, owner_id) VALUES (?,?,?,?,?,?,?,?,?)'),
+    shopsByOwner: db.prepare('SELECT * FROM shops WHERE owner_id = ? ORDER BY created_at'),
+    setPin: db.prepare('UPDATE shops SET pin_hash = ? WHERE id = ?'),
+    ownerById: db.prepare('SELECT * FROM owners WHERE id = ?'),
+    ownerBySub: db.prepare('SELECT * FROM owners WHERE google_sub = ?'),
+    insertOwner: db.prepare('INSERT INTO owners (id, google_sub, email, name, created_at) VALUES (?,?,?,?,?)'),
+    touchOwner: db.prepare('UPDATE owners SET email = ?, name = ? WHERE id = ?'),
     cardById: db.prepare('SELECT * FROM cards WHERE id = ?'),
     cardByPhone: db.prepare('SELECT * FROM cards WHERE shop_id = ? AND phone = ?'),
     insertCard: db.prepare('INSERT INTO cards (id, shop_id, name, phone, auth_token, created_at, updated_at) VALUES (?,?,?,?,?,?,?)'),
@@ -62,10 +70,34 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     next();
   }
 
+  // The signed-in owner, if their account still exists.
+  const currentOwner = (req) => {
+    const id = auth.ownerId(req);
+    return id ? q.ownerById.get(id) || null : null;
+  };
+  const ownsShop = (req, shop) => !!shop.owner_id && currentOwner(req)?.id === shop.owner_id;
+  // Owners manage their own shops; staff get in with the shop's PIN.
+  const canManage = (req, shop) => auth.hasSession(req, shop) || ownsShop(req, shop);
+
   function requireStaff(req, res, next) {
-    if (!auth.hasSession(req, req.shop)) return res.status(401).json({ error: 'Please sign in again.' });
+    if (!canManage(req, req.shop)) return res.status(401).json({ error: 'Please sign in again.' });
     next();
   }
+
+  function requireOwner(req, res, next) {
+    if (!ownsShop(req, req.shop)) return res.status(403).send(views.message('Owners only', 'Sign in with the Google account that created this card.'));
+    next();
+  }
+
+  function createShop({ name, reward, stamps, color }, { ownerId = null, pin = '' } = {}) {
+    let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shop';
+    if (q.shopBySlug.get(slug)) slug += `-${auth.randomId(3).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`;
+    const shop = { id: auth.randomId(8), slug };
+    q.insertShop.run(shop.id, slug, name, reward, stamps, color.toLowerCase(), pin ? auth.hashPin(pin) : '', Date.now(), ownerId);
+    return shop;
+  }
+
+  const homeOptions = (req) => ({ needsCode: !!signupCode, google: !!googleCfg, signedIn: !!currentOwner(req) });
 
   function throttleForms(req, res, next) {
     if (formLimit.blocked(req.ip)) return res.status(429).send(views.message('Slow down', 'Too many attempts. Try again in a minute.'));
@@ -75,7 +107,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // ---- Shop setup ----
 
-  app.get('/', (req, res) => res.send(views.home({ needsCode: !!signupCode })));
+  app.get('/', (req, res) => res.send(views.home(homeOptions(req))));
 
   app.post('/shops', throttleForms, (req, res) => {
     const b = req.body || {};
@@ -84,20 +116,83 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     const stamps = Number(b.stamps);
     const color = String(b.color || '');
     const pin = String(b.pin || '');
-    const fail = (error) => res.status(400).send(views.home({ error, values: { name, reward, stamps: b.stamps, color }, needsCode: !!signupCode }));
+    const fail = (error) => res.status(400).send(views.home({ error, values: { name, reward, stamps: b.stamps, color }, ...homeOptions(req) }));
 
     if (signupCode && b.code !== signupCode) return fail('That invite code is not right.');
     if (!name || !reward) return fail('Enter a business name and a reward.');
     if (!Number.isInteger(stamps) || stamps < 3 || stamps > 12) return fail('Visits needed must be between 3 and 12.');
     if (!/^#[0-9a-fA-F]{6}$/.test(color)) return fail('Pick a card colour.');
-    if (!/^\d{4,8}$/.test(pin)) return fail('The staff PIN must be 4 to 8 digits.');
+    const details = { name, reward, stamps, color };
 
-    let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shop';
-    if (q.shopBySlug.get(slug)) slug += `-${auth.randomId(3).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`;
-    const shop = { id: auth.randomId(8), slug };
-    q.insertShop.run(shop.id, slug, name, reward, stamps, color.toLowerCase(), auth.hashPin(pin), Date.now());
+    if (googleCfg) {
+      // With Google sign-in on, the card belongs to an account instead of a PIN.
+      const owner = currentOwner(req);
+      if (owner) return res.redirect(303, `/s/${createShop(details, { ownerId: owner.id }).slug}`);
+      auth.setSealed(req, res, 'pending_shop', details, 15 * 60 * 1000);
+      return res.redirect(303, '/auth/google');
+    }
+
+    if (!/^\d{4,8}$/.test(pin)) return fail('The staff PIN must be 4 to 8 digits.');
+    const shop = createShop(details, { pin });
     auth.startSession(req, res, shop);
-    res.redirect(303, `/s/${slug}`);
+    res.redirect(303, `/s/${shop.slug}`);
+  });
+
+  // ---- Owner accounts (Google sign-in) ----
+
+  const googleRedirect = (req) => `${baseUrl(req)}/auth/google/callback`;
+  const signInFailed = (res, why) => res.status(400).send(views.message('Sign-in did not finish', why));
+
+  app.get('/auth/google', (req, res) => {
+    if (!googleCfg) return res.status(404).send(views.message('Not available', 'Google sign-in is not set up on this site yet.'));
+    const state = auth.randomId(16);
+    auth.setSealed(req, res, 'oauth_state', { state }, 10 * 60 * 1000);
+    res.redirect(302, google.authUrl(googleCfg, googleRedirect(req), state));
+  });
+
+  app.get('/auth/google/callback', async (req, res) => {
+    if (!googleCfg) return res.status(404).send(views.message('Not available', 'Google sign-in is not set up on this site yet.'));
+    const expected = auth.readSealed(req, 'oauth_state')?.state;
+    res.clearCookie('oauth_state');
+    if (req.query.error) return signInFailed(res, 'Google sign-in was cancelled. Go back and try again.');
+    if (!expected || req.query.state !== expected || !req.query.code) return signInFailed(res, 'That sign-in link expired. Go back and try again.');
+
+    let profile;
+    try {
+      profile = await googleExchange(googleCfg, String(req.query.code), googleRedirect(req));
+    } catch (err) {
+      console.error(err.message);
+      return signInFailed(res, 'Google could not confirm your account. Go back and try again.');
+    }
+
+    let owner = q.ownerBySub.get(profile.sub);
+    if (owner) {
+      q.touchOwner.run(profile.email, profile.name, owner.id);
+    } else {
+      owner = { id: auth.randomId(12) };
+      q.insertOwner.run(owner.id, profile.sub, profile.email, profile.name, Date.now());
+    }
+    auth.startOwnerSession(req, res, owner.id);
+
+    // Finish the card they were making before being sent to Google.
+    const pending = auth.readSealed(req, 'pending_shop');
+    res.clearCookie('pending_shop');
+    if (pending) return res.redirect(303, `/s/${createShop(pending, { ownerId: owner.id }).slug}`);
+    res.redirect(303, '/dashboard');
+  });
+
+  app.get('/dashboard', (req, res) => {
+    const owner = currentOwner(req);
+    if (!owner) return res.redirect(303, googleCfg ? '/auth/google' : '/');
+    const shops = q.shopsByOwner.all(owner.id);
+    if (shops.length === 0) return res.redirect(303, '/#create');
+    if (shops.length === 1) return res.redirect(303, `/s/${shops[0].slug}`);
+    res.send(views.dashboard({ owner, shops: shops.map((shop) => ({ shop, stats: q.stats.get(shop.id) })) }));
+  });
+
+  app.post('/logout', (req, res) => {
+    res.clearCookie('owner');
+    res.redirect(303, '/');
   });
 
   // ---- Client: join and card ----
@@ -158,29 +253,44 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // ---- Staff: scanner ----
 
+  const loginOptions = (shop) => ({ shop, google: !!googleCfg && !!shop.owner_id, hasPin: !!shop.pin_hash });
+
   app.get('/s/:slug', loadShop, async (req, res) => {
-    if (!auth.hasSession(req, req.shop)) return res.send(views.staffLogin({ shop: req.shop }));
+    if (!canManage(req, req.shop)) return res.send(views.staffLogin(loginOptions(req.shop)));
     const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
+    const owner = ownsShop(req, req.shop) ? currentOwner(req) : null;
     res.send(views.staff({
       shop: req.shop,
       stats: q.stats.get(req.shop.id),
       joinUrl,
       joinQr: await qrSvg(joinUrl),
       walletEnabled: !!walletCfg,
+      owner,
+      shopCount: owner ? q.shopsByOwner.all(owner.id).length : 0,
+      hasPin: !!req.shop.pin_hash,
+      pinSaved: req.query.pin === 'saved',
     }));
   });
 
   app.post('/s/:slug/login', loadShop, (req, res) => {
     const key = `${req.shop.id}:${req.ip}`;
     if (pinLimit.blocked(key)) {
-      return res.status(429).send(views.staffLogin({ shop: req.shop, error: 'Too many wrong PINs. Try again in 15 minutes.' }));
+      return res.status(429).send(views.staffLogin({ ...loginOptions(req.shop), error: 'Too many wrong PINs. Try again in 15 minutes.' }));
     }
     if (!auth.checkPin(req.body?.pin || '', req.shop.pin_hash)) {
       pinLimit.hit(key);
-      return res.status(401).send(views.staffLogin({ shop: req.shop, error: 'That PIN is not right.' }));
+      return res.status(401).send(views.staffLogin({ ...loginOptions(req.shop), error: 'That PIN is not right.' }));
     }
     auth.startSession(req, res, req.shop);
     res.redirect(303, `/s/${req.shop.slug}`);
+  });
+
+  // The owner sets (or removes) the PIN their staff use at the counter.
+  app.post('/s/:slug/pin', loadShop, requireOwner, (req, res) => {
+    const pin = String(req.body?.pin || '');
+    if (pin && !/^\d{4,8}$/.test(pin)) return res.status(400).send(views.message('PIN not saved', 'A staff PIN must be 4 to 8 digits. Go back and try again.'));
+    q.setPin.run(pin ? auth.hashPin(pin) : '', req.shop.id);
+    res.redirect(303, `/s/${req.shop.slug}?pin=saved#staff-access`);
   });
 
   app.get('/s/:slug/poster', loadShop, async (req, res) => {
@@ -287,6 +397,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   app.locals.db = db;
   app.locals.walletEnabled = !!walletCfg;
+  app.locals.googleEnabled = !!googleCfg;
   return app;
 }
 
@@ -295,6 +406,7 @@ if (require.main === module) {
   const app = createApp();
   app.listen(port, () => {
     console.log(`Stampcard running on http://localhost:${port}`);
+    console.log(app.locals.googleEnabled ? 'Google sign-in: on' : 'Google sign-in: not configured (shops use a staff PIN), see README');
     console.log(app.locals.walletEnabled ? 'Apple Wallet: connected' : 'Apple Wallet: not configured (web cards only), see README');
   });
 }

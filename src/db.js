@@ -8,6 +8,13 @@ function openDb(file) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS owners (
+      id TEXT PRIMARY KEY,
+      google_sub TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS shops (
       id TEXT PRIMARY KEY,
       slug TEXT NOT NULL UNIQUE,
@@ -44,6 +51,9 @@ function openDb(file) {
       at INTEGER NOT NULL
     );
   `);
+  // Shops made before owner accounts existed have no owner and keep their PIN.
+  const shopColumns = db.prepare('PRAGMA table_info(shops)').all().map((c) => c.name);
+  if (!shopColumns.includes('owner_id')) db.exec('ALTER TABLE shops ADD COLUMN owner_id TEXT REFERENCES owners(id)');
   return db;
 }
 
