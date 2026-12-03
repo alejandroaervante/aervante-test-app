@@ -214,7 +214,13 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 .viewfinder::before { content: ""; position: absolute; inset: 22%; border-radius: 18px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.55); z-index: 1; pointer-events: none; }
 .viewfinder button { position: relative; z-index: 2; width: auto; height: 46px; background: #fff; color: #0a0a0a; border-color: #fff; }
 .viewfinder .stop { position: absolute; top: 12px; right: 12px; height: 34px; padding: 0 14px; font-size: .85rem; background: rgba(0,0,0,.55); color: #fff; border-color: rgba(255,255,255,.35); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.sharestaff { margin-top: 12px; }
+.team { list-style: none; margin: 16px 0 0; padding: 0; }
+.team li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.team li > span { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.team small { display: block; color: var(--muted); font-weight: 400; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.team button.secondary { width: auto; height: 38px; padding: 0 14px; font-size: .85rem; flex: none; }
+.oldpin { display: block; margin-top: 18px; }
+.oldpin .hint { display: inline; }
 #scan-hint { margin-top: 14px; }
 #result { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
 #result h3 { font-size: 1rem; font-weight: 500; color: var(--muted); }

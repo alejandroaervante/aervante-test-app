@@ -141,7 +141,7 @@ const DEMO = `
   </section>
 `;
 
-function home({ error, values = {}, needsCode, google = false, signedIn = false }) {
+function home({ error, values = {}, needsCode, google = false, signedIn = false, ownerEmail = '' }) {
   const color = COLORS.some(([hex]) => hex === values.color) ? values.color : COLORS[0][0];
   const stamps = Number(values.stamps) >= 3 && Number(values.stamps) <= 12 ? Number(values.stamps) : 8;
   const sample = {
@@ -176,6 +176,7 @@ function home({ error, values = {}, needsCode, google = false, signedIn = false 
 
     <div class="hero-go">
       ${errorBox(error)}
+      ${signedIn ? `<p class="hint signedin">Signed in as ${esc(ownerEmail)}. Name your business and your card is ready.</p>` : ''}
       <label>Business name
         <input name="name" required maxlength="40" autocomplete="organization" placeholder="Fade Room" value="${esc(values.name)}">
       </label>
@@ -234,9 +235,10 @@ function staffLogin({ shop, error, google = false, hasPin = true }) {
 <main class="page">
   <p class="eyebrow">Sign in</p>
   <h1>${esc(shop.name)}</h1>
-  ${google ? `<a class="btn google stack" href="/auth/google">${GOOGLE_G}Owner: continue with Google</a>` : ''}
+  ${google ? `<a class="btn google stack" href="/auth/google">${GOOGLE_G}Owner: continue with Google</a>
+  <p class="hint stack">On the team? Open the link the owner sent you.</p>` : ''}
   ${hasPin ? `<form method="post" action="/s/${esc(shop.slug)}/login" class="stack">
-    <label>${google ? 'Staff: enter the PIN' : 'Staff PIN'}
+    <label>${google ? 'Or enter the shared PIN' : 'Staff PIN'}
       <input name="pin" type="password" inputmode="numeric" required autocomplete="current-password">
     </label>
     <button type="submit"${google ? ' class="secondary"' : ''}>Sign in</button>
@@ -246,7 +248,7 @@ function staffLogin({ shop, error, google = false, hasPin = true }) {
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shopCount = 0, hasPin = true, pinSaved = false }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
 <main class="page" style="padding-top:8px">
@@ -281,31 +283,54 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
     <ul id="clients" class="clients"></ul>
   </section>
 
-  ${owner ? `<section class="section" id="staff-access">
-    <h2>Staff access</h2>
-    <p class="hint">${hasPin ? 'Your team shares one PIN. Each person opens this page on their own phone, enters the PIN once, and can stamp any client. Everyone sees the same clients.' : 'Right now only you can stamp cards. Set one PIN for the whole team: each person opens this page on their own phone, enters it once, and can stamp any client.'}</p>
-    ${pinSaved ? '<p class="saved" role="status">Saved.</p>' : ''}
-    <form method="post" action="/s/${esc(shop.slug)}/pin" class="pinform">
-      <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" placeholder="${hasPin ? 'New PIN' : '4 to 8 digits'}" autocomplete="new-password" aria-label="Staff PIN">
-      <button type="submit" class="secondary">${hasPin ? 'Update' : 'Set PIN'}</button>
+  ${owner ? `<section class="section" id="team">
+    <h2>Your team</h2>
+    <p class="hint">Add each person by name and send them their link. They tap it once and can stamp cards from their own phone, with no password. Remove someone and their access ends straight away.</p>
+    <ul class="team">${team.map((m) => `
+      <li>
+        <span>${esc(m.name)}<small>${m.stamps} ${m.stamps === 1 ? 'stamp' : 'stamps'} given</small></span>
+        <button type="button" class="secondary share-member" data-name="${esc(m.name)}" data-url="${esc(m.link)}">Send link</button>
+        <form method="post" action="/s/${esc(shop.slug)}/team/${esc(m.id)}/remove" class="inline"><button type="submit" class="linklike" aria-label="Remove ${esc(m.name)}">Remove</button></form>
+      </li>`).join('')}
+    </ul>
+    <form method="post" action="/s/${esc(shop.slug)}/team" class="pinform">
+      <input name="name" required maxlength="30" placeholder="First name" autocomplete="off" aria-label="Team member's name">
+      <button type="submit" class="secondary">Add</button>
     </form>
-    ${hasPin ? '<button type="button" id="share-staff" class="secondary sharestaff">Send the staff link</button>' : ''}
+    ${hasPin ? `<form method="post" action="/s/${esc(shop.slug)}/pin" class="oldpin">
+      <p class="hint">An older shared PIN is still switched on for this shop.</p>
+      <input type="hidden" name="pin" value="">
+      <button type="submit" class="linklike">Turn the PIN off</button>
+    </form>` : ''}
     <p class="hint owner-line">Signed in as ${esc(owner.email || owner.name)}. ${shopCount > 1 ? '<a href="/dashboard">All my cards</a> · ' : ''}<a href="/#create">Create another card</a></p>
   </section>` : ''}
+  ${actingAs ? `<p class="hint owner-line">Stamping as ${esc(actingAs)}.</p>` : ''}
 
   ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet. Clients get a web card until it is.</p>'}
 </main>`, {
-    scripts: `<script>window.SHOP = ${json({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl, staffUrl: joinUrl.replace('/j/', '/s/') })};</script>
+    scripts: `<script>window.SHOP = ${json({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl })};</script>
 <script src="/vendor/jsQR.js"></script>
 <script src="/staff.js"></script>`,
   });
 }
 
 function dashboard({ owner, shops }) {
+  const who = esc(owner.email || owner.name);
+  // A new account with no card yet: say so, and point at the one thing to do.
+  if (shops.length === 0) {
+    return layout('Create your card', `
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signOut}</header>
+<main class="page">
+  <h1>You're in. Now make your card.</h1>
+  <p class="lead">You're signed in as ${who}, and this account has no loyalty card yet. It takes a business name and a reward.</p>
+  <a class="btn stack" href="/#create">Create my card</a>
+  <p class="hint stack">Signed in with the wrong account? Sign out above and use the one you made your card with.</p>
+</main>
+${foot}`);
+  }
   return layout('Your cards', `
 <header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signOut}</header>
 <main class="page">
-  <p class="eyebrow">Dashboard</p>
   <h1>Your cards</h1>
   <ul class="shoplist">${shops.map(({ shop, stats }) => `
     <li><a href="/s/${esc(shop.slug)}">
@@ -314,7 +339,7 @@ function dashboard({ owner, shops }) {
     </a></li>`).join('')}
   </ul>
   <a class="btn secondary stack" href="/#create">Create another card</a>
-  <p class="hint stack">Signed in as ${esc(owner.email || owner.name)}.</p>
+  <p class="hint stack">Signed in as ${who}.</p>
 </main>
 ${foot}`);
 }

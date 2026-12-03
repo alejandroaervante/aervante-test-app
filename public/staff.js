@@ -140,8 +140,7 @@
   // ---- Sending links ----
 
   // Opens the phone's share sheet (Messages, WhatsApp...), or copies the link where there is none.
-  function shareButton(id, makeShare) {
-    var btn = document.getElementById(id);
+  function shareButton(btn, makeShare) {
     if (!btn) return;
     var label = btn.textContent;
     btn.addEventListener('click', function () {
@@ -164,11 +163,13 @@
     });
   }
 
-  shareButton('share-join', function () {
+  shareButton(document.getElementById('share-join'), function () {
     return { title: shop.name + ' loyalty card', text: 'Get your ' + shop.name + ' loyalty card: ' + shop.reward + ' after ' + shop.required + ' visits.', url: shop.joinUrl };
   });
-  shareButton('share-staff', function () {
-    return { title: shop.name + ' scanner', text: 'Open this to stamp cards for ' + shop.name + '. Ask me for the PIN.', url: shop.staffUrl };
+  Array.prototype.forEach.call(document.querySelectorAll('.share-member'), function (btn) {
+    shareButton(btn, function () {
+      return { title: shop.name + ' scanner', text: btn.dataset.name + ', this is your link to stamp cards at ' + shop.name + '. Open it on your phone and keep it to yourself.', url: btn.dataset.url };
+    });
   });
 
   // ---- Client list ----

@@ -20,8 +20,9 @@ function checkPin(pin, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'));
 }
 
-const sign = (shopId, exp) =>
-  crypto.createHmac('sha256', SECRET).update(`${shopId}.${exp}`).digest('base64url');
+// The PIN's hash is part of what is signed, so changing or removing the PIN signs everyone out.
+const sign = (shop, exp) =>
+  crypto.createHmac('sha256', SECRET).update(`${shop.id}.${shop.pin_hash}.${exp}`).digest('base64url');
 
 function parseCookies(req) {
   const out = {};
@@ -34,7 +35,7 @@ function parseCookies(req) {
 
 function startSession(req, res, shop) {
   const exp = Date.now() + SESSION_MS;
-  res.cookie(`staff_${shop.id}`, `${exp}.${sign(shop.id, exp)}`, {
+  res.cookie(`staff_${shop.id}`, `${exp}.${sign(shop, exp)}`, {
     httpOnly: true,
     sameSite: 'lax',
     secure: req.secure,
@@ -44,10 +45,10 @@ function startSession(req, res, shop) {
 
 function hasSession(req, shop) {
   const raw = parseCookies(req)[`staff_${shop.id}`];
-  if (!raw) return false;
+  if (!raw || !shop.pin_hash) return false;
   const [exp, mac] = raw.split('.');
   if (!mac || Number(exp) < Date.now()) return false;
-  const want = Buffer.from(sign(shop.id, exp));
+  const want = Buffer.from(sign(shop, exp));
   const got = Buffer.from(mac);
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 }

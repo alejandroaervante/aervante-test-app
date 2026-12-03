@@ -184,11 +184,15 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   assert.ok(alice.owner);
 
   // The owner gets the dashboard and the API; a stranger and another owner do not.
-  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Staff access/);
+  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Your team/);
   assert.strictEqual((await get('/api/s/fade-room/clients', [alice.owner])).status, 200);
   assert.strictEqual((await get('/api/s/fade-room/clients')).status, 401);
   const bob = await signIn('bob');
   assert.strictEqual(bob.res.headers.get('location'), '/dashboard');
+  // A new account with no card gets a page that says so, not a bounce back to the home page.
+  const empty = await get('/dashboard', [bob.owner]);
+  assert.strictEqual(empty.status, 200);
+  assert.match(await empty.text(), /no loyalty card yet/);
   assert.strictEqual((await get('/api/s/fade-room/clients', [bob.owner])).status, 401);
   assert.strictEqual((await fetch(`${url}/s/fade-room/pin`, { ...form({ pin: '2468' }), headers: { ...form({}).headers, Cookie: bob.owner } })).status, 403);
 
@@ -197,9 +201,37 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   assert.strictEqual((await get('/dashboard', [alice.owner])).headers.get('location'), '/s/fade-room');
   assert.strictEqual((await get('/auth/google/callback?code=alice&state=forged')).status, 400);
 
-  // Staff cannot get in until the owner sets a PIN.
+  // Team: each person gets their own link; stamps are counted per person; removal is immediate.
+  const ownerPost = (path, data) => fetch(`${url}${path}`, { ...form(data), headers: { ...form({}).headers, Cookie: alice.owner } });
+  assert.strictEqual((await ownerPost('/s/fade-room/team', { name: 'Marcus' })).status, 303);
+  assert.strictEqual((await fetch(`${url}/s/fade-room/team`, { ...form({ name: 'Eve' }), headers: { ...form({}).headers, Cookie: bob.owner } })).status, 403);
+  const page = await (await get('/s/fade-room', [alice.owner])).text();
+  const link = new URL(page.match(/data-url="([^"]+\/t\/[^"]+)"/)[1]);
+  const memberId = page.match(/team\/([^/]+)\/remove/)[1];
+  const opened = await get(link.pathname);
+  assert.strictEqual(opened.headers.get('location'), '/s/fade-room');
+  const marcus = cookiesOf(opened);
+  const staffPage = await (await get('/s/fade-room', marcus)).text();
+  assert.match(staffPage, /Stamping as Marcus/);
+  assert.doesNotMatch(staffPage, /Your team/);
+  assert.strictEqual((await fetch(`${url}/s/fade-room/team`, { ...form({ name: 'Eve' }), headers: { ...form({}).headers, Cookie: marcus.join('; ') } })).status, 403);
+  const joined = await fetch(`${url}/j/fade-room`, form({ name: 'Dana', phone: '305 555 0199' }));
+  const card = joined.headers.get('location').split('/').pop();
+  const stamp = await fetch(`${url}/api/s/fade-room/stamp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: marcus.join('; ') }, body: JSON.stringify({ card }) });
+  assert.strictEqual(stamp.status, 200);
+  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Marcus<small>1 stamp given/);
+  assert.strictEqual((await ownerPost(`/s/fade-room/team/${memberId}/remove`, {})).status, 303);
+  assert.strictEqual((await get('/api/s/fade-room/clients', marcus)).status, 401);
+  assert.strictEqual((await get(link.pathname)).status, 404);
+
+  // The shared PIN still works for shops that set one, and turning it off signs PIN users out.
   assert.strictEqual((await fetch(`${url}/s/fade-room/login`, form({ pin: '2468' }))).status, 401);
   const setPin = await fetch(`${url}/s/fade-room/pin`, { ...form({ pin: '2468' }), headers: { ...form({}).headers, Cookie: alice.owner } });
   assert.strictEqual(setPin.status, 303);
-  assert.strictEqual((await fetch(`${url}/s/fade-room/login`, form({ pin: '2468' }))).status, 303);
+  const pinLogin = await fetch(`${url}/s/fade-room/login`, form({ pin: '2468' }));
+  assert.strictEqual(pinLogin.status, 303);
+  const pinCookie = cookiesOf(pinLogin);
+  assert.strictEqual((await get('/api/s/fade-room/clients', pinCookie)).status, 200);
+  assert.strictEqual((await ownerPost('/s/fade-room/pin', { pin: '' })).status, 303);
+  assert.strictEqual((await get('/api/s/fade-room/clients', pinCookie)).status, 401);
 });

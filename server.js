@@ -35,7 +35,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     cardByPhone: db.prepare('SELECT * FROM cards WHERE shop_id = ? AND phone = ?'),
     insertCard: db.prepare('INSERT INTO cards (id, shop_id, name, phone, auth_token, created_at, updated_at) VALUES (?,?,?,?,?,?,?)'),
     setCard: db.prepare('UPDATE cards SET stamps = ?, visits = ?, rewards = ?, updated_at = ? WHERE id = ?'),
-    logEvent: db.prepare('INSERT INTO events (card_id, type, at) VALUES (?,?,?)'),
+    logEvent: db.prepare('INSERT INTO events (card_id, type, at, by) VALUES (?,?,?,?)'),
+    membersByShop: db.prepare('SELECT * FROM members WHERE shop_id = ? AND removed_at IS NULL ORDER BY created_at'),
+    memberById: db.prepare('SELECT * FROM members WHERE id = ? AND removed_at IS NULL'),
+    memberByToken: db.prepare('SELECT * FROM members WHERE token = ? AND removed_at IS NULL'),
+    insertMember: db.prepare('INSERT INTO members (id, shop_id, name, token, created_at) VALUES (?,?,?,?,?)'),
+    removeMember: db.prepare('UPDATE members SET removed_at = ? WHERE id = ? AND shop_id = ?'),
+    stampsBy: db.prepare(`SELECT e.by AS who, COUNT(*) AS stamps FROM events e JOIN cards c ON c.id = e.card_id
+      WHERE c.shop_id = ? AND e.type = 'stamp' GROUP BY e.by`),
     stats: db.prepare('SELECT COUNT(*) AS members, COALESCE(SUM(visits),0) AS visits, COALESCE(SUM(rewards),0) AS rewards FROM cards WHERE shop_id = ?'),
     searchCards: db.prepare(`SELECT id, name, phone, stamps, visits, rewards FROM cards
       WHERE shop_id = ? AND (name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 25`),
@@ -77,10 +84,26 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   };
   const ownsShop = (req, shop) => !!shop.owner_id && currentOwner(req)?.id === shop.owner_id;
   // Owners manage their own shops; staff get in with the shop's PIN.
-  const canManage = (req, shop) => auth.hasSession(req, shop) || ownsShop(req, shop);
+  // A team member signed in through their personal link, checked against the database
+  // on every request so removing them takes effect at once.
+  const currentMember = (req, shop) => {
+    const id = auth.readSealed(req, `member_${shop.id}`)?.id;
+    const member = id ? q.memberById.get(id) : null;
+    return member && member.shop_id === shop.id ? member : null;
+  };
+  // Who is acting on this shop: the owner, a team member, or someone using the shared PIN.
+  const actor = (req, shop) => {
+    if (ownsShop(req, shop)) return { by: 'owner', name: 'Owner' };
+    const member = currentMember(req, shop);
+    if (member) return { by: member.id, name: member.name, member };
+    if (auth.hasSession(req, shop)) return { by: 'pin', name: 'Staff' };
+    return null;
+  };
+  const canManage = (req, shop) => !!actor(req, shop);
 
   function requireStaff(req, res, next) {
-    if (!canManage(req, req.shop)) return res.status(401).json({ error: 'Please sign in again.' });
+    req.actor = actor(req, req.shop);
+    if (!req.actor) return res.status(401).json({ error: 'Please sign in again.' });
     next();
   }
 
@@ -97,7 +120,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     return shop;
   }
 
-  const homeOptions = (req) => ({ needsCode: !!signupCode, google: !!googleCfg, signedIn: !!currentOwner(req) });
+  const homeOptions = (req) => {
+    const owner = currentOwner(req);
+    return { needsCode: !!signupCode, google: !!googleCfg, signedIn: !!owner, ownerEmail: owner ? owner.email || owner.name : '' };
+  };
 
   function throttleForms(req, res, next) {
     if (formLimit.blocked(req.ip)) return res.status(429).send(views.message('Slow down', 'Too many attempts. Try again in a minute.'));
@@ -133,7 +159,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     }
 
     if (!/^\d{4,8}$/.test(pin)) return fail('The staff PIN must be 4 to 8 digits.');
-    const shop = createShop(details, { pin });
+    const shop = q.shopById.get(createShop(details, { pin }).id);
     auth.startSession(req, res, shop);
     res.redirect(303, `/s/${shop.slug}`);
   });
@@ -185,7 +211,6 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     const owner = currentOwner(req);
     if (!owner) return res.redirect(303, googleCfg ? '/auth/google' : '/');
     const shops = q.shopsByOwner.all(owner.id);
-    if (shops.length === 0) return res.redirect(303, '/#create');
     if (shops.length === 1) return res.redirect(303, `/s/${shops[0].slug}`);
     res.send(views.dashboard({ owner, shops: shops.map((shop) => ({ shop, stats: q.stats.get(shop.id) })) }));
   });
@@ -254,11 +279,17 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   // ---- Staff: scanner ----
 
   const loginOptions = (shop) => ({ shop, google: !!googleCfg && !!shop.owner_id, hasPin: !!shop.pin_hash });
+  const MEMBER_MS = 180 * 24 * 60 * 60 * 1000;
 
   app.get('/s/:slug', loadShop, async (req, res) => {
-    if (!canManage(req, req.shop)) return res.send(views.staffLogin(loginOptions(req.shop)));
+    const who = actor(req, req.shop);
+    if (!who) return res.send(views.staffLogin(loginOptions(req.shop)));
     const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
-    const owner = ownsShop(req, req.shop) ? currentOwner(req) : null;
+    const owner = who.by === 'owner' ? currentOwner(req) : null;
+    const stamps = new Map(q.stampsBy.all(req.shop.id).map((row) => [row.who, row.stamps]));
+    const team = owner ? q.membersByShop.all(req.shop.id).map((m) => ({
+      id: m.id, name: m.name, stamps: stamps.get(m.id) || 0, link: `${baseUrl(req)}/t/${m.token}`,
+    })) : [];
     res.send(views.staff({
       shop: req.shop,
       stats: q.stats.get(req.shop.id),
@@ -268,8 +299,33 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       owner,
       shopCount: owner ? q.shopsByOwner.all(owner.id).length : 0,
       hasPin: !!req.shop.pin_hash,
-      pinSaved: req.query.pin === 'saved',
+      team,
+      actingAs: who.member ? who.name : '',
     }));
+  });
+
+  // ---- Team: each person gets their own link, and the owner can remove it ----
+
+  app.post('/s/:slug/team', loadShop, requireOwner, (req, res) => {
+    const name = String(req.body?.name || '').trim().slice(0, 30);
+    if (name && q.membersByShop.all(req.shop.id).length < 50) {
+      q.insertMember.run(auth.randomId(8), req.shop.id, name, auth.randomId(24), Date.now());
+    }
+    res.redirect(303, `/s/${req.shop.slug}#team`);
+  });
+
+  app.post('/s/:slug/team/:id/remove', loadShop, requireOwner, (req, res) => {
+    q.removeMember.run(Date.now(), String(req.params.id), req.shop.id);
+    res.redirect(303, `/s/${req.shop.slug}#team`);
+  });
+
+  // A team member opens their personal link once and stays signed in on that phone.
+  app.get('/t/:token', (req, res) => {
+    const member = q.memberByToken.get(String(req.params.token));
+    const shop = member ? q.shopById.get(member.shop_id) : null;
+    if (!shop) return res.status(404).send(views.message('Link not active', 'This team link has been removed. Ask the owner for a new one.'));
+    auth.setSealed(req, res, `member_${shop.id}`, { id: member.id }, MEMBER_MS);
+    res.redirect(303, `/s/${shop.slug}`);
   });
 
   app.post('/s/:slug/login', loadShop, (req, res) => {
@@ -290,7 +346,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     const pin = String(req.body?.pin || '');
     if (pin && !/^\d{4,8}$/.test(pin)) return res.status(400).send(views.message('PIN not saved', 'A staff PIN must be 4 to 8 digits. Go back and try again.'));
     q.setPin.run(pin ? auth.hashPin(pin) : '', req.shop.id);
-    res.redirect(303, `/s/${req.shop.slug}?pin=saved#staff-access`);
+    res.redirect(303, `/s/${req.shop.slug}#team`);
   });
 
   app.get('/s/:slug/poster', loadShop, async (req, res) => {
@@ -336,7 +392,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (change) {
       const now = Date.now();
       q.setCard.run(change.stamps, change.visits, change.rewards, now, card.id);
-      q.logEvent.run(card.id, req.params.action, now);
+      q.logEvent.run(card.id, req.params.action, now, req.actor.by);
       Object.assign(card, change, { updated_at: now });
       wallet.pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
     }

@@ -44,6 +44,14 @@ function openDb(file) {
       push_token TEXT NOT NULL,
       PRIMARY KEY (device_id, serial)
     );
+    CREATE TABLE IF NOT EXISTS members (
+      id TEXT PRIMARY KEY,
+      shop_id TEXT NOT NULL REFERENCES shops(id),
+      name TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      removed_at INTEGER
+    );
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       card_id TEXT NOT NULL REFERENCES cards(id),
@@ -54,6 +62,9 @@ function openDb(file) {
   // Shops made before owner accounts existed have no owner and keep their PIN.
   const shopColumns = db.prepare('PRAGMA table_info(shops)').all().map((c) => c.name);
   if (!shopColumns.includes('owner_id')) db.exec('ALTER TABLE shops ADD COLUMN owner_id TEXT REFERENCES owners(id)');
+  // Who made each change: 'owner', 'pin', or a team member's id.
+  const eventColumns = db.prepare('PRAGMA table_info(events)').all().map((c) => c.name);
+  if (!eventColumns.includes('by')) db.exec('ALTER TABLE events ADD COLUMN by TEXT');
   return db;
 }
 
