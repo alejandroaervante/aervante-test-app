@@ -64,19 +64,77 @@ function cardFace(shop, card) {
 </div>`;
 }
 
-// The three steps, beside a short clip of the card being stamped.
+// A real QR code for the demo screens, drawn once at startup.
+function demoQr() {
+  const { modules } = require('qrcode').create('https://stampcard.example/c/demo', { errorCorrectionLevel: 'M' });
+  let d = '';
+  for (let y = 0; y < modules.size; y++) {
+    for (let x = 0; x < modules.size; x++) {
+      if (!modules.data[y * modules.size + x]) continue;
+      let run = 1;
+      while (x + run < modules.size && modules.data[y * modules.size + x + run]) run++;
+      d += `M${x} ${y}h${run}v1h-${run}z`;
+      x += run;
+    }
+  }
+  const cells = `<path d="${d}"/>`;
+  return `<svg viewBox="-1 -1 ${modules.size + 2} ${modules.size + 2}" shape-rendering="crispEdges">${cells}</svg>`;
+}
+const DEMO_QR = demoQr();
+const DEMO_SHOP = { name: 'Fade Room', reward: 'Free cut', color: '#0b0b0c', stamps_required: 5 };
+
+function demoCard(id, stamps) {
+  return `<div class="card" style="--card:${DEMO_SHOP.color};--on:#ffffff;--cols:5">
+  <div class="card-row"><span class="card-name">${DEMO_SHOP.name}</span><span class="card-count" data-count>${stamps}/5</span></div>
+  <div class="dots" data-dots>${stampDots(5, stamps)}</div>
+  <div class="card-row card-foot">
+    <span><small>Member</small><span>Alex</span></span>
+    <span><small>Reward</small><span>${DEMO_SHOP.reward}</span></span>
+  </div>
+</div>`;
+}
+
+// The two steps, each played out on the app's own screens. home.js runs the loops.
 const DEMO = `
   <section class="demo" id="demo">
-    <div class="clip">
-      <video src="/demo.mp4" autoplay muted loop playsinline preload="auto" aria-label="Animation of a loyalty card filling up with stamps"></video>
-    </div>
-    <div>
-      <p class="eyebrow">See it in action</p>
-      <ol class="steps">
-        <li><h3>Clients add the card</h3><p>They scan it, enter a name and number, and the card is on their phone.</p></li>
-        <li><h3>Scan to stamp</h3><p>Open the scanner on any phone or tablet. When the card is full, redeem it and it starts again.</p></li>
-      </ol>
-    </div>
+    <p class="eyebrow">See it in action</p>
+    <ol class="steps">
+      <li>
+        <div class="step-text"><h3>Clients add the card</h3><p>They scan your code, enter a name and number, and the card is on their phone.</p></div>
+        <div class="phone" data-demo="join" aria-hidden="true"><div class="screen">
+          <div class="scene s-join">
+            <small class="d-eyebrow">Loyalty card</small>
+            <strong class="d-title">Fade Room</strong>
+            <span class="d-lead">Free cut after 5 visits.</span>
+            <span class="d-label">First name</span><span class="d-field" data-name></span>
+            <span class="d-label">Mobile number</span><span class="d-field" data-phone></span>
+            <span class="d-btn" data-go>Get my card</span>
+          </div>
+          <div class="scene s-card">
+            ${demoCard('join', 0)}
+            <span class="d-status">5 more visits to go</span>
+            <span class="d-btn d-wallet">Add to Apple Wallet</span>
+            <div class="d-qr">${DEMO_QR}</div>
+            <span class="d-hint">Show this code to collect a stamp.</span>
+          </div>
+        </div></div>
+      </li>
+      <li>
+        <div class="step-text"><h3>Scan to stamp</h3><p>Open the scanner on any phone or tablet. When the card is full, redeem it and it starts again.</p></div>
+        <div class="phone" data-demo="scan" aria-hidden="true"><div class="screen">
+          <div class="scene s-scan">
+            <div class="d-finder"><div class="d-target">${DEMO_QR}</div><div class="beam"></div></div>
+            <div class="d-result">
+              <span class="d-who">Alex</span>
+              <strong class="d-big" data-big>2 / 5</strong>
+              <span class="d-ok" data-ok>Stamp added</span>
+              <span class="d-hint" data-left>3 more visits to go</span>
+              <span class="d-btn" data-redeem>Redeem reward</span>
+            </div>
+          </div>
+        </div></div>
+      </li>
+    </ol>
   </section>
 `;
 
