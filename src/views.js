@@ -64,47 +64,11 @@ function cardFace(shop, card) {
 </div>`;
 }
 
-// A stand-in QR code for the demo poster: real finder corners, made-up data.
-function fauxQr() {
-  const n = 21;
-  const finder = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([fx, fy]) => x >= fx - 1 && x < fx + 8 && y >= fy - 1 && y < fy + 8);
-  let cells = '';
-  let seed = 7;
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-      if (!finder(x, y) && (seed >> 16) % 2) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
-    }
-  }
-  const eye = (x, y) => `<path d="M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5z" fill-rule="evenodd"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`;
-  return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges">${cells}${eye(0, 0)}${eye(n - 7, 0)}${eye(0, n - 7)}</svg>`;
-}
-
-// The three steps, played out on a phone. home.js runs the loop.
+// The three steps, beside a short clip of the card being stamped.
 const DEMO = `
-  <section class="demo" id="demo" data-step="1">
-    <div class="phone" aria-hidden="true">
-      <div class="screen">
-        <div class="note"><b>Fade Room</b><span id="demo-note">Stamp added</span></div>
-        <div class="scene scene-poster">
-          <small>Loyalty card</small>
-          <strong>Fade Room</strong>
-          <div class="demo-qr">${fauxQr()}</div>
-          <span>Scan to join</span>
-        </div>
-        <div class="scene scene-card">
-          <div class="card" style="--card:#0b0b0c;--on:#ffffff;--cols:5">
-            <div class="card-row"><span class="card-name">Fade Room</span><span class="card-count" id="demo-count">0/5</span></div>
-            <div class="dots" id="demo-dots">${stampDots(5, 0)}</div>
-            <div class="card-row card-foot">
-              <span><small>Member</small><span>Alex</span></span>
-              <span><small>Reward</small><span>Free cut</span></span>
-            </div>
-          </div>
-          <p class="demo-status" id="demo-status">Added to Wallet</p>
-        </div>
-        <div class="beam"></div>
-      </div>
+  <section class="demo" id="demo">
+    <div class="clip">
+      <video src="/demo.mp4" autoplay muted loop playsinline preload="auto" aria-label="Animation of a phone scanning a loyalty card and a stamp being added"></video>
     </div>
     <div>
       <p class="eyebrow">See it in action</p>
