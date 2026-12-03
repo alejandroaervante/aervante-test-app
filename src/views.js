@@ -23,8 +23,8 @@ function layout(title, body, { scripts = '', bodyClass = '' } = {}) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fbfbfa">
 <title>${esc(title)}</title>
 <link rel="icon" href="${ICON}">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -189,7 +189,7 @@ function staffLogin({ shop, error }) {
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, walletEnabled }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${esc(shop.name)}</span><a href="/s/${esc(shop.slug)}/poster">QR poster</a></header>
 <main class="page" style="padding-top:8px">
@@ -198,6 +198,12 @@ function staff({ shop, stats, joinUrl, walletEnabled }) {
     <span><b id="stat-visits">${stats.visits}</b>Visits</span>
     <span><b id="stat-rewards">${stats.rewards}</b>Rewards</span>
   </div>
+
+  <details class="joincode">
+    <summary>New client? Show the join code</summary>
+    <div class="qr">${joinQr}</div>
+    <p class="hint">They scan this with their phone camera to get their card. <a href="/s/${esc(shop.slug)}/poster">Print it as a poster</a></p>
+  </details>
 
   <div class="viewfinder">
     <video id="video" playsinline muted></video>

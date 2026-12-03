@@ -10,12 +10,9 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #fbfbfa; --ink: #0a0a0a; --muted: #73736e; --line: #e6e6e1; --field: #ffffff;
   --good: #1a7f4e; --warn: #a15c07; --bad: #b42318;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0a0a0a; --ink: #f4f4f1; --muted: #8e8e88; --line: #262624; --field: #121211; --good: #4ecb8d; --warn: #e0a34a; --bad: #ff7a6b; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -135,11 +132,17 @@ button.secondary { background: transparent; color: var(--ink); border-color: var
 /* Client card page */
 .status { text-align: center; margin: 22px 0 0; font-weight: 500; letter-spacing: -0.01em; }
 .wallet-btn { margin-top: 22px; background: #000; color: #fff; border-color: #000; }
-@media (prefers-color-scheme: dark) { .wallet-btn { border-color: #3a3a38; } }
 .qr { background: #fff; border-radius: 20px; padding: 18px; width: 208px; margin: 32px auto 14px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
 .qr svg { display: block; width: 100%; height: auto; }
 
 /* Staff */
+.joincode { margin: 0 0 28px; border: 1px solid var(--line); border-radius: 18px; background: var(--field); }
+.joincode summary { list-style: none; cursor: pointer; padding: 16px 18px; font-weight: 550; display: flex; justify-content: space-between; align-items: center; }
+.joincode summary::-webkit-details-marker { display: none; }
+.joincode summary::after { content: "+"; font-size: 1.3rem; font-weight: 400; color: var(--muted); }
+.joincode[open] summary::after { content: "\2212"; }
+.joincode .qr { margin: 6px auto 12px; width: min(260px, 78%); box-shadow: none; padding: 0; }
+.joincode p { text-align: center; padding: 0 18px 18px; }
 .figures { display: flex; gap: 28px; margin: 22px 0 28px; }
 .figures span { display: grid; font-size: .75rem; color: var(--muted); letter-spacing: .02em; }
 .figures b { font-size: 1.5rem; font-weight: 600; color: var(--ink); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }

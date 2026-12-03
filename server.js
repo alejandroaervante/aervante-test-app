@@ -158,12 +158,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // ---- Staff: scanner ----
 
-  app.get('/s/:slug', loadShop, (req, res) => {
+  app.get('/s/:slug', loadShop, async (req, res) => {
     if (!auth.hasSession(req, req.shop)) return res.send(views.staffLogin({ shop: req.shop }));
+    const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
     res.send(views.staff({
       shop: req.shop,
       stats: q.stats.get(req.shop.id),
-      joinUrl: `${baseUrl(req)}/j/${req.shop.slug}`,
+      joinUrl,
+      joinQr: await qrSvg(joinUrl),
       walletEnabled: !!walletCfg,
     }));
   });
