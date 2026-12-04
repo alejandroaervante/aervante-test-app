@@ -120,10 +120,11 @@ test('signed pass and Wallet web service', async (t) => {
     return t.skip('openssl not available');
   }
   const env = { PASS_TYPE_ID: 'pass.com.example.loyalty', APPLE_TEAM_ID: 'ABCDE12345', PASS_CERT: cert, PASS_KEY: key, WWDR_CERT: cert, BASE_URL: 'https://cards.example.com' };
-  const app = createApp({ dbFile: ':memory:', env });
+  const pushes = [];
+  const app = createApp({ dbFile: ':memory:', env, pushUpdate: (cfg, tokens) => pushes.push(tokens) });
   const { server, url } = await listen(app);
   t.after(() => server.close());
-  const { cardId } = await setupShop(url);
+  const { cardId, act } = await setupShop(url);
 
   const res = await fetch(`${url}/c/${cardId}/pass.pkpass`);
   assert.strictEqual(res.status, 200);
@@ -156,6 +157,29 @@ test('signed pass and Wallet web service', async (t) => {
   const unchanged = await fetch(passUrl, { headers: { Authorization: `ApplePass ${token}`, 'If-Modified-Since': latest.headers.get('last-modified') } });
   assert.strictEqual(unchanged.status, 304);
   assert.strictEqual((await fetch(passUrl)).status, 401);
+
+  // Reminders: one per visit, once the usual gap has passed, with wording that changes each time.
+  const DAY = 24 * 60 * 60 * 1000;
+  const reminder = () => app.locals.db.prepare('SELECT reminder FROM cards WHERE id = ?').get(cardId).reminder;
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 400 * DAY), 0, 'no visit yet, nothing to remind about');
+  await act('stamp');
+  pushes.length = 0;
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 29 * DAY), 0, 'not due yet');
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 31 * DAY), 1);
+  assert.deepStrictEqual(pushes, [['ab'.repeat(32)]]);
+  const first = reminder();
+  assert.strictEqual(first, 'Been a while. Come see us.');
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 90 * DAY), 0, 'one reminder per visit');
+  // The test's reminders are dated in the future; put them in the past so later visits come after them.
+  const rewind = () => app.locals.db.prepare('UPDATE cards SET reminded_at = 1').run();
+  rewind();
+  await act('stamp');
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 31 * DAY), 1);
+  assert.notStrictEqual(reminder(), first);
+  rewind();
+  await act('stamp');
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 31 * DAY), 1);
+  assert.strictEqual(reminder(), 'Your Free haircut is waiting.', 'a full card is reminded of its reward');
 
   assert.strictEqual((await fetch(reg, { method: 'DELETE', headers: { Authorization: `ApplePass ${token}` } })).status, 200);
   assert.strictEqual((await fetch(listUrl)).status, 204);
@@ -330,6 +354,19 @@ test('paywall: a shop works only while its subscription is paid', async (t) => {
   assert.strictEqual((await get('/j/fade-room')).status, 200);
   assert.strictEqual((await post('/s/fade-room/billing/portal', [alice])).headers.get('location'), 'https://billing.stripe.com/p/session');
   assert.strictEqual((await post('/s/fade-room/billing/portal', [mallory])).status, 403);
+
+  // The owner sets the kind of business and the reminder; nobody else can.
+  assert.match(await (await get('/s/fade-room', [alice])).text(), /name="days"[^>]*value="30"/);
+  assert.strictEqual((await post('/s/fade-room/reminders', [mallory], { kind: 'nails' })).status, 403);
+  await post('/s/fade-room/reminders', [alice], { kind: 'nails', days: '30', text: '' });
+  const page = await (await get('/s/fade-room', [alice])).text();
+  assert.match(page, /value="nails" selected/);
+  assert.match(page, /name="days"[^>]*value="18"/, 'a new kind brings its usual gap');
+  assert.match(page, /placeholder="Time for a fill\."/);
+  await post('/s/fade-room/reminders', [alice], { kind: 'nails', days: '0', text: 'Come <b>back</b>' });
+  const off = await (await get('/s/fade-room', [alice])).text();
+  assert.match(off, /name="days"[^>]*value="0"/);
+  assert.match(off, /value="Come &lt;b&gt;back&lt;\/b&gt;"/);
 
   // Webhooks: forged or stale ones are refused; a cancellation switches the shop off.
   const ended = { type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', customer: 'cus_1', status: 'canceled' } } };

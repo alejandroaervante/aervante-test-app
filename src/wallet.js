@@ -108,6 +108,8 @@ async function buildPass(cfg, shop, card, baseUrl) {
         { key: 'status', label: 'STATUS', value: statusText(shop, card), changeMessage: '%@' },
       ],
       backFields: [
+        // Changing this text is what puts a reminder on the lock screen.
+        { key: 'note', label: `From ${shop.name}`, value: card.reminder || 'Thanks for being a regular.', changeMessage: '%@' },
         { key: 'reward', label: 'Reward', value: `${shop.reward} after ${shop.stamps_required} visits` },
         { key: 'earned', label: 'Rewards earned so far', value: String(card.rewards) },
         { key: 'link', label: 'Your card online', value: `${baseUrl}/c/${card.id}` },

@@ -1,0 +1,30 @@
+// "Come back" reminders, worded for the kind of business and sent to the client's Wallet card.
+const DAY = 24 * 60 * 60 * 1000;
+
+// For each kind: how long after a visit a client is usually due, and a few ways to say so.
+const KINDS = {
+  barber: { label: 'Barber', days: 21, lines: ['Time to bring that fade back.', 'Your cut is due. Come through.', 'Getting a little grown out? We got you.'] },
+  nails: { label: 'Nails', days: 18, lines: ['Time for a fill.', 'Your nails are due for a refresh.', 'Ready for a new set?'] },
+  lashes: { label: 'Lashes', days: 18, lines: ['Time for a lash fill.', 'Keep them full. Your fill is due.', 'Your lashes are ready for a refresh.'] },
+  salon: { label: 'Hair salon', days: 42, lines: ['Time for a refresh.', 'Your hair is due for some love.', 'Ready for your next appointment?'] },
+  cafe: { label: 'Coffee or food', days: 7, lines: ['Been a minute. Come grab one.', 'Your usual is waiting.', 'We saved your spot.'] },
+  other: { label: 'Other', days: 30, lines: ['Been a while. Come see us.', 'We miss you. Stop by soon.', 'Your card is waiting for its next stamp.'] },
+};
+
+const kindOf = (shop) => KINDS[shop.kind] || KINDS.other;
+const daysFor = (shop) => (Number.isInteger(shop.remind_days) ? shop.remind_days : kindOf(shop).days);
+
+// The next reminder for a card. Wallet only alerts when the text changes, so the wording
+// rotates, and a repeat of the same wording gets an invisible mark to make it count as new.
+function nextText(shop, card) {
+  let text;
+  if (card.stamps >= shop.stamps_required) text = `Your ${shop.reward} is waiting.`;
+  else if (shop.remind_text) text = shop.remind_text;
+  else {
+    const { lines } = kindOf(shop);
+    text = lines[(card.remind_count || 0) % lines.length];
+  }
+  return text === card.reminder ? `${text}​` : text;
+}
+
+module.exports = { KINDS, DAY, kindOf, daysFor, nextText };

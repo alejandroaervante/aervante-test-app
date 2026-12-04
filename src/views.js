@@ -1,5 +1,6 @@
 // Server-rendered pages. Every dynamic value goes through esc().
 const { textColor, statusText } = require('./wallet');
+const { KINDS } = require('./reminders');
 
 // Changes on every deploy, so phones never keep running an old copy of a script or stylesheet.
 const V = Date.now().toString(36);
@@ -47,6 +48,7 @@ ${scripts}
 const GOOGLE_G = '<svg class="g" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>';
 const signOut = '<form method="post" action="/logout" class="inline"><button type="submit" class="linklike">Sign out</button></form>';
 
+const kindOptions = (chosen) => Object.entries(KINDS).map(([key, k]) => `<option value="${key}"${key === chosen ? ' selected' : ''}>${k.label}</option>`).join('');
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
 const foot = `<footer class="foot"><a class="mark" href="/">${LOGO}Stampcard</a></footer>`;
 
@@ -170,6 +172,9 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
         <label>Visits
           <input name="stamps" type="number" inputmode="numeric" min="3" max="12" required value="${stamps}">
         </label>
+        <label class="wide">Business type
+          <select name="kind">${kindOptions(values.kind || 'barber')}</select>
+        </label>
         <div class="label" role="radiogroup" aria-label="Card colour">Colour
           <div class="swatches">${COLORS.map(([hex, name]) => `
             <label title="${name}"><input type="radio" name="color" value="${hex}"${hex === color ? ' checked' : ''} aria-label="${name}"><span style="background:${hex}"></span></label>`).join('')}
@@ -249,7 +254,7 @@ function staffLogin({ shop, error, google = false, hasPin = true }) {
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
 <main class="page" style="padding-top:8px">
@@ -286,7 +291,25 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
     <ul id="clients" class="clients"></ul>
   </section>
 
-  ${owner ? `<section class="section" id="team">
+  ${owner ? `<section class="section" id="reminders">
+    <h2>Reminders</h2>
+    <p class="hint">Sent to a client's Wallet card after their last visit.</p>
+    <form method="post" action="/s/${esc(shop.slug)}/reminders" class="remind">
+      <label>Business type
+        <select name="kind">${kindOptions(shop.kind)}</select>
+      </label>
+      <label>Days after
+        <input name="days" type="number" inputmode="numeric" min="0" max="365" value="${remind.days}">
+      </label>
+      <label class="wide">Message
+        <input name="text" maxlength="80" placeholder="${esc(remind.sample)}" value="${esc(shop.remind_text)}">
+      </label>
+      <button type="submit" class="secondary wide">Save</button>
+    </form>
+    <p class="hint">${remind.days ? 'Leave the message blank and we write it.' : 'Off. Set days above 0 to turn on.'}</p>
+  </section>
+
+  <section class="section" id="team">
     <h2>Your team</h2>
     <p class="hint">Each person stamps from their own link.</p>
     <ul class="team">${team.map((m) => `

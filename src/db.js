@@ -66,6 +66,18 @@ function openDb(file) {
   for (const col of ['stripe_customer', 'stripe_sub', 'sub_status']) {
     if (!shopColumns.includes(col)) db.exec(`ALTER TABLE shops ADD COLUMN ${col} TEXT`);
   }
+  // The kind of business picks the reminder wording; remind_days NULL means that kind's usual gap, 0 means off.
+  if (!shopColumns.includes('kind')) db.exec("ALTER TABLE shops ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
+  if (!shopColumns.includes('remind_days')) db.exec('ALTER TABLE shops ADD COLUMN remind_days INTEGER');
+  if (!shopColumns.includes('remind_text')) db.exec("ALTER TABLE shops ADD COLUMN remind_text TEXT NOT NULL DEFAULT ''");
+  const cardColumns = db.prepare('PRAGMA table_info(cards)').all().map((c) => c.name);
+  if (!cardColumns.includes('last_visit_at')) {
+    db.exec('ALTER TABLE cards ADD COLUMN last_visit_at INTEGER');
+    db.exec('UPDATE cards SET last_visit_at = updated_at WHERE visits > 0');
+  }
+  if (!cardColumns.includes('reminded_at')) db.exec('ALTER TABLE cards ADD COLUMN reminded_at INTEGER');
+  if (!cardColumns.includes('remind_count')) db.exec('ALTER TABLE cards ADD COLUMN remind_count INTEGER NOT NULL DEFAULT 0');
+  if (!cardColumns.includes('reminder')) db.exec("ALTER TABLE cards ADD COLUMN reminder TEXT NOT NULL DEFAULT ''");
   const ownerColumns = db.prepare('PRAGMA table_info(owners)').all().map((c) => c.name);
   if (!ownerColumns.includes('session_version')) db.exec('ALTER TABLE owners ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0');
   // Who made each change: 'owner', 'pin', or a team member's id.

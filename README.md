@@ -38,6 +38,10 @@ Leave this out and every shop is free. Set `STRIPE_SECRET_KEY` and a shop works 
 
 In Stripe, add a webhook to `<BASE_URL>/stripe/webhook` for `checkout.session.completed`, `customer.subscription.updated` and `customer.subscription.deleted`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. That is how a cancelled or unpaid subscription switches a shop off. Turn on the customer portal in Stripe's settings so "Billing and cancel" works.
 
+## Reminders
+
+Each shop picks a business type (barber, nails, lashes, salon, cafe, other). Some days after a client's last visit, their Wallet card gets a short message worded for that type ("Time to bring that fade back."), which shows on their lock screen. The owner can change the number of days, write their own message, or set days to 0 to turn it off. Reminders need Apple Wallet connected and the server left running, since a timer sends them.
+
 ## Connect Apple Wallet
 
 You need a paid Apple Developer account.
