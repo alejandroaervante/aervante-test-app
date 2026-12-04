@@ -152,7 +152,8 @@
     btn.addEventListener('click', function () {
       var data = makeShare();
       if (navigator.share) {
-        navigator.share(data).catch(function () {});
+        // The link goes inside the message itself: some apps drop a separate link when there is text.
+        navigator.share({ text: data.text + '\n' + data.url }).catch(function () {});
         return;
       }
       var done = function (text) {
