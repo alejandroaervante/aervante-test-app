@@ -200,7 +200,7 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   // A new account with no card gets a page that says so, not a bounce back to the home page.
   const empty = await get('/dashboard', [bob.owner]);
   assert.strictEqual(empty.status, 200);
-  assert.match(await empty.text(), /no loyalty card yet/);
+  assert.match(await empty.text(), /No card yet/);
   assert.strictEqual((await get('/api/s/fade-room/clients', [bob.owner])).status, 401);
   assert.strictEqual((await fetch(`${url}/s/fade-room/pin`, { ...form({ pin: '2468' }), headers: { ...form({}).headers, Cookie: bob.owner } })).status, 403);
 
@@ -231,11 +231,11 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   const card = joined.headers.get('location').split('/').pop();
   const stamp = await fetch(`${url}/api/s/fade-room/stamp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: marcus.join('; ') }, body: JSON.stringify({ card }) });
   assert.strictEqual(stamp.status, 200);
-  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Marcus<small>1 stamp given/);
+  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Marcus<small>1 stamp</);
   // An undone stamp does not count, and unknown or built-in action names are a clean 404.
   const memberApi = (action) => fetch(`${url}/api/s/fade-room/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: marcus.join('; ') }, body: JSON.stringify({ card }) });
   assert.strictEqual((await memberApi('unstamp')).status, 200);
-  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Marcus<small>0 stamps given/);
+  assert.match(await (await get('/s/fade-room', [alice.owner])).text(), /Marcus<small>0 stamps</);
   assert.strictEqual((await memberApi('constructor')).status, 404);
   assert.strictEqual((await ownerPost(`/s/fade-room/team/${memberId}/remove`, {})).status, 303);
   assert.strictEqual((await get('/api/s/fade-room/clients', marcus)).status, 401);
@@ -325,7 +325,7 @@ test('paywall: a shop works only while its subscription is paid', async (t) => {
 
   // Coming back from Stripe switches the shop on.
   assert.strictEqual((await get('/s/fade-room/billing/done?session_id=cs_1', [alice])).status, 303);
-  assert.match(await (await get('/s/fade-room', [alice])).text(), /Billing and cancel/);
+  assert.match(await (await get('/s/fade-room', [alice])).text(), />Billing</);
   assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200);
   assert.strictEqual((await get('/j/fade-room')).status, 200);
   assert.strictEqual((await post('/s/fade-room/billing/portal', [alice])).headers.get('location'), 'https://billing.stripe.com/p/session');

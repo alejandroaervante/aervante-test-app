@@ -283,7 +283,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   // ---- Client: join and card ----
 
   function requireOpen(req, res, next) {
-    if (!paid(req.shop)) return res.status(402).send(views.message('Not open yet', `${req.shop.name} has not switched its loyalty card on yet. Check back soon.`));
+    if (!paid(req.shop)) return res.status(402).send(views.message('Not open yet', `${req.shop.name} is not taking new cards yet.`));
     next();
   }
 
@@ -301,7 +301,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (card) {
       // A number alone does not open someone's card: this browser must already hold it.
       if (auth.readSealed(req, `card_${req.shop.id}`)?.id !== card.id) {
-        return res.status(409).send(views.join({ shop: req.shop, values: { name, phone: req.body?.phone }, error: 'That number already has a card here. Open it from Apple Wallet or your saved link, or ask at the counter and they will send it to you again.' }));
+        return res.status(409).send(views.join({ shop: req.shop, values: { name, phone: req.body?.phone }, error: 'That number already has a card. Ask at the counter and they will text it to you.' }));
       }
     } else {
       card = { id: auth.randomId(16) };
@@ -365,7 +365,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     const who = actor(req, req.shop);
     if (!who) return res.send(views.staffLogin(loginOptions(req.shop)));
     if (!paid(req.shop)) {
-      if (who.by !== 'owner') return res.status(402).send(views.message('Not switched on', 'This shop\'s subscription is not active. Ask the owner to switch it on.'));
+      if (who.by !== 'owner') return res.status(402).send(views.message('Not switched on', 'Ask the owner to switch this shop on.'));
       return res.send(views.paywall({ shop: req.shop, owner: currentOwner(req), price: stripe.PRICE_TEXT, lapsed: !!req.shop.stripe_sub, error: req.query.pay === 'failed' ? 'The payment page could not be opened. Try again.' : '' }));
     }
     const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
@@ -436,7 +436,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       res.redirect(303, portal.url);
     } catch (err) {
       console.error(err.message);
-      res.status(502).send(views.message('Billing page unavailable', 'The billing page could not be opened. Please try again.'));
+      res.status(502).send(views.message('Billing page unavailable', 'Please try again.'));
     }
   });
 
@@ -478,7 +478,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     const shop = member ? q.shopById.get(member.shop_id) : null;
     return shop ? { member, shop } : null;
   };
-  const linkGone = (res) => res.status(404).send(views.message('Link not active', 'This team link has been removed. Ask the owner for a new one.'));
+  const linkGone = (res) => res.status(404).send(views.message('Link not active', 'Ask the owner for a new link.'));
 
   app.get('/t/:token', (req, res) => {
     const found = memberFromLink(req);

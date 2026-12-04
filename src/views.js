@@ -106,13 +106,11 @@ function demoCard(id, stamps) {
 // The two steps, each played out on the app's own screens. home.js runs the loops.
 const DEMO = `
   <section class="demo" id="demo">
-    <h2>How it works</h2>
     <ol class="steps">
       <li>
-        <div class="step-text"><h3>Clients add the card</h3><p>They scan your code and enter a name and number. The card is then on their phone.</p></div>
+        <h3>Clients add your card</h3>
         <div class="phone" data-demo="join" aria-hidden="true"><div class="screen">
           <div class="scene s-join">
-            <small class="d-eyebrow">Loyalty card</small>
             <strong class="d-title">Fade Room</strong>
             <span class="d-lead">Free cut after 5 visits.</span>
             <span class="d-label">First name</span><span class="d-field" data-name></span>
@@ -124,12 +122,12 @@ const DEMO = `
             <span class="d-status">5 more visits to go</span>
             <img class="d-badge" src="/add-to-apple-wallet.svg" alt="" width="110" height="34">
             <div class="d-qr">${DEMO_QR}</div>
-            <span class="d-hint">Show this code to collect a stamp.</span>
+            <span class="d-hint">Show this to get a stamp.</span>
           </div>
         </div></div>
       </li>
       <li>
-        <div class="step-text"><h3>You scan to stamp</h3><p>Open the scanner on any phone or tablet. When a card is full, redeem it and it starts again.</p></div>
+        <h3>You scan to stamp</h3>
         <div class="phone" data-demo="scan" aria-hidden="true"><div class="screen">
           <div class="scene s-scan">
             <div class="d-finder"><div class="d-target">${DEMO_QR}</div><div class="beam"></div></div>
@@ -160,7 +158,7 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
   <form class="hero" id="create" method="post" action="/shops">
     <div class="hero-copy">
       <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
-      <p class="lead">Your regulars scan a code once and keep your card on their phone. You add a stamp with your phone's camera.</p>
+      <p class="lead">Clients keep your card on their phone. You stamp it with your camera.</p>
     </div>
 
     <div class="hero-card">
@@ -182,7 +180,7 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
 
     <div class="hero-go">
       ${errorBox(error)}
-      ${signedIn ? `<p class="hint signedin">Signed in as ${esc(ownerEmail)}. Name your business and your card is ready.</p>` : ''}
+      ${signedIn ? `<p class="hint signedin">Signed in as ${esc(ownerEmail)}.</p>` : ''}
       <label>Business name
         <input name="name" required maxlength="40" autocomplete="organization" placeholder="Fade Room" value="${esc(values.name)}">
       </label>
@@ -204,7 +202,6 @@ ${foot}`, { scripts: `<script src="/home.js?v=${V}"></script>` });
 function join({ shop, error, values = {} }) {
   return layout(`${shop.name} loyalty card`, `
 <main class="page">
-  <p class="eyebrow">Loyalty card</p>
   <h1>${esc(shop.name)}</h1>
   <p class="lead">${esc(shop.reward)} after ${shop.stamps_required} visits.</p>
   <form method="post" action="/j/${esc(shop.slug)}" class="stack">
@@ -217,7 +214,6 @@ function join({ shop, error, values = {} }) {
     <button type="submit">Get my card</button>
   </form>
   ${errorBox(error)}
-  <p class="hint stack">Already have a card? Open it from Apple Wallet or your saved link, or ask at the counter.</p>
 </main>
 ${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.` });
 }
@@ -229,7 +225,7 @@ function card({ shop, card: c, qrSvg, walletEnabled }) {
   <p class="status" id="status" aria-live="polite">${esc(statusText(shop, c))}</p>
   ${walletEnabled ? `<a class="wallet-badge" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden><img src="/add-to-apple-wallet.svg" alt="Add to Apple Wallet" width="178" height="55"></a>` : ''}
   <div class="qr">${qrSvg}</div>
-  <p class="hint center">Show this code to collect a stamp.</p>
+  <p class="hint center">Show this to get a stamp.</p>
 </main>
 ${foot}`, {
     scripts: `<script src="/card.js?v=${V}" data-card="${esc(JSON.stringify({ id: c.id }))}"></script>`,
@@ -239,12 +235,11 @@ ${foot}`, {
 function staffLogin({ shop, error, google = false, hasPin = true }) {
   return layout(`${shop.name} sign in`, `
 <main class="page">
-  <p class="eyebrow">Sign in</p>
   <h1>${esc(shop.name)}</h1>
-  ${google ? `<a class="btn google stack" href="/auth/google">${GOOGLE_G}Owner: continue with Google</a>
-  <p class="hint stack">On the team? Open the link the owner sent you.</p>` : ''}
+  ${google ? `<a class="btn google stack" href="/auth/google">${GOOGLE_G}Continue with Google</a>
+  <p class="hint stack">Staff: open your own link.</p>` : ''}
   ${hasPin ? `<form method="post" action="/s/${esc(shop.slug)}/login" class="stack">
-    <label>${google ? 'Or enter the shared PIN' : 'Staff PIN'}
+    <label>${google ? 'Shared PIN' : 'Staff PIN'}
       <input name="pin" type="password" inputmode="numeric" required autocomplete="current-password">
     </label>
     <button type="submit"${google ? ' class="secondary"' : ''}>Sign in</button>
@@ -266,15 +261,14 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
 
   <section class="addclient">
     <h2>Add a client</h2>
-    <p class="hint">Text them your link. They tap it, enter a name and number, and the card is on their phone.</p>
     <div class="sendrow">
       <a class="btn" id="text-join" href="#">Text the link</a>
       <button type="button" class="secondary" id="copy-join">Copy link</button>
     </div>
     <details class="joincode"${stats.members === 0 ? ' open' : ''}>
-      <summary>Or let them scan a code</summary>
+      <summary>Show QR code</summary>
       <div class="qr">${joinQr}</div>
-      <p class="hint">They point their phone camera at this. <a href="/s/${esc(shop.slug)}/poster">Print it as a poster</a></p>
+      <p class="hint"><a href="/s/${esc(shop.slug)}/poster">Print as a poster</a></p>
     </details>
   </section>
 
@@ -283,7 +277,7 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
     <button type="button" id="start">Scan a card</button>
     <button type="button" id="stop" class="stop" hidden>Stop</button>
   </div>
-  <p class="hint center" id="scan-hint">Point the camera at a client's card.</p>
+  <p class="hint center" id="scan-hint"></p>
   <div id="result" aria-live="polite" hidden></div>
 
   <section class="section">
@@ -294,10 +288,10 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
 
   ${owner ? `<section class="section" id="team">
     <h2>Your team</h2>
-    <p class="hint">Add each person by name and send them their link. They tap it once and can stamp cards from their own phone, with no password. Remove someone and their access ends straight away.</p>
+    <p class="hint">Each person stamps from their own link.</p>
     <ul class="team">${team.map((m) => `
       <li>
-        <span>${esc(m.name)}<small>${m.stamps} ${m.stamps === 1 ? 'stamp' : 'stamps'} given</small></span>
+        <span>${esc(m.name)}<small>${m.stamps} ${m.stamps === 1 ? 'stamp' : 'stamps'}</small></span>
         <a class="btn secondary text-member" href="#" data-name="${esc(m.name)}" data-url="${esc(m.link)}" aria-label="Text ${esc(m.name)} their link">Text link</a>
         <button type="button" class="linklike copy-member" data-url="${esc(m.link)}" aria-label="Copy ${esc(m.name)}'s link">Copy</button>
         <form method="post" action="/s/${esc(shop.slug)}/team/${esc(m.id)}/remove" class="inline"><button type="submit" class="linklike" aria-label="Remove ${esc(m.name)}">Remove</button></form>
@@ -308,16 +302,15 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
       <button type="submit" class="secondary">Add</button>
     </form>
     ${hasPin ? `<form method="post" action="/s/${esc(shop.slug)}/pin" class="oldpin">
-      <p class="hint">An older shared PIN is still switched on for this shop.</p>
+      <p class="hint">Shared PIN is on.</p>
       <input type="hidden" name="pin" value="">
-      <button type="submit" class="linklike">Turn the PIN off</button>
+      <button type="submit" class="linklike">Turn off</button>
     </form>` : ''}
-    <p class="hint owner-line">Signed in as ${esc(owner.email || owner.name)}. ${shopCount > 1 ? '<a href="/dashboard">All my cards</a> · ' : ''}<a href="/#create">Create another card</a></p>
-    ${billing ? `<form method="post" action="/s/${esc(shop.slug)}/billing/portal" class="inline"><button type="submit" class="linklike">Billing and cancel</button></form>` : ''}
+    <p class="hint owner-line">${esc(owner.email || owner.name)} · ${shopCount > 1 ? '<a href="/dashboard">All cards</a> · ' : ''}<a href="/#create">New card</a>${billing ? ` · <form method="post" action="/s/${esc(shop.slug)}/billing/portal" class="inline"><button type="submit" class="linklike billing">Billing</button></form>` : ''}</p>
   </section>` : ''}
   ${actingAs ? `<p class="hint owner-line">Stamping as ${esc(actingAs)}.</p>` : ''}
 
-  ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet. Clients get a web card until it is.</p>'}
+  ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected.</p>'}
 </main>`, {
     scripts: `<script src="/vendor/jsQR.js"></script>
 <script src="/staff.js?v=${V}" data-shop="${esc(JSON.stringify({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl }))}"></script>`,
@@ -331,10 +324,9 @@ function dashboard({ owner, shops }) {
     return layout('Create your card', `
 <header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signOut}</header>
 <main class="page">
-  <h1>You're in. Now make your card.</h1>
-  <p class="lead">You're signed in as ${who}, and this account has no loyalty card yet. It takes a business name and a reward.</p>
-  <a class="btn stack" href="/#create">Create my card</a>
-  <p class="hint stack">Signed in with the wrong account? Sign out above and use the one you made your card with.</p>
+  <h1>No card yet</h1>
+  <p class="lead">Signed in as ${who}.</p>
+  <a class="btn stack" href="/#create">Create a card</a>
 </main>
 ${foot}`);
   }
@@ -348,8 +340,8 @@ ${foot}`);
       <span><b>${esc(shop.name)}</b><small>${stats.members} members · ${stats.visits} visits · ${stats.rewards} rewards</small></span>
     </a></li>`).join('')}
   </ul>
-  <a class="btn secondary stack" href="/#create">Create another card</a>
-  <p class="hint stack">Signed in as ${who}.</p>
+  <a class="btn secondary stack" href="/#create">New card</a>
+  <p class="hint stack">${who}</p>
 </main>
 ${foot}`);
 }
@@ -359,14 +351,13 @@ function paywall({ shop, owner, price, lapsed = false, error = '' }) {
 <header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signOut}</header>
 <main class="page">
   <h1>${lapsed ? 'Your subscription ended' : 'Your card is ready'}</h1>
-  <p class="lead">${lapsed ? `Start it again to keep stamping cards at ${esc(shop.name)}. Your clients and their stamps are still here.` : `Switch on ${esc(shop.name)} to start adding clients.`}</p>
+  <p class="lead">${lapsed ? 'Your clients and stamps are saved.' : `${esc(shop.name)} is set up.`}</p>
   <div class="paycard">${cardFace(shop, { name: 'Your client', stamps: 2 })}</div>
   ${errorBox(error)}
   <form method="post" action="/s/${esc(shop.slug)}/billing/checkout" class="stack">
     <button type="submit">${lapsed ? 'Start again' : 'Switch it on'} · ${esc(price)}</button>
   </form>
-  <p class="hint stack">Cancel any time. You pay on Stripe's secure page; clients never pay anything.</p>
-  <p class="hint">Signed in as ${esc(owner.email || owner.name)}.</p>
+  <p class="hint center pay-note">Cancel any time.</p>
 </main>
 ${foot}`);
 }
@@ -374,9 +365,8 @@ ${foot}`);
 function teamLink({ shop, member, token }) {
   return layout(`${shop.name} team`, `
 <main class="page">
-  <p class="eyebrow">Team</p>
-  <h1>Hi ${esc(member.name)}.</h1>
-  <p class="lead">This is your link to stamp cards at ${esc(shop.name)}. Tap below to sign in on this phone. Keep the link to yourself.</p>
+  <h1>Hi ${esc(member.name)}</h1>
+  <p class="lead">Stamp cards at ${esc(shop.name)} from this phone.</p>
   <form method="post" action="/t/${esc(token)}" class="stack"><button type="submit">Start stamping</button></form>
 </main>
 ${foot}`);
@@ -385,11 +375,10 @@ ${foot}`);
 function poster({ shop, qrSvg, joinUrl }) {
   return layout(`${shop.name} poster`, `
 <main class="poster">
-  <p class="eyebrow">Loyalty card</p>
   <h1>${esc(shop.name)}</h1>
   <p class="poster-reward">${esc(shop.reward)} after ${shop.stamps_required} visits</p>
   <div class="qr">${qrSvg}</div>
-  <p class="poster-cta">Scan to add it to your phone</p>
+  <p class="poster-cta">Scan to get your card</p>
   <p class="hint">${esc(joinUrl.replace(/^https?:\/\//, ''))}</p>
   <button type="button" class="no-print" id="print">Print poster</button>
   <p class="foot">Stampcard</p>

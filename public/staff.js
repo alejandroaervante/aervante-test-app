@@ -64,7 +64,7 @@
     var card = data.card;
     var note;
     if (action === 'stamp' && data.changed) note = el('p', 'Stamp added', 'ok');
-    else if (action === 'stamp') note = el('p', 'Card is full. Redeem the reward first.', 'warn');
+    else if (action === 'stamp') note = el('p', 'Card is full. Redeem first.', 'warn');
     else if (action === 'redeem' && data.changed) note = el('p', 'Reward redeemed', 'ok');
     else if (action === 'unstamp' && data.changed) note = el('p', 'Last stamp removed', 'warn');
     else note = el('p', 'Nothing to change', 'warn');
@@ -121,7 +121,7 @@
 
   startBtn.addEventListener('click', function () {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      hint.textContent = 'This browser cannot use the camera. Find the client by name below.';
+      hint.textContent = 'No camera here. Search by name below.';
       return;
     }
     // Off until the camera answers, so a second tap cannot open a second camera stream.
@@ -135,7 +135,7 @@
       return video.play();
     }).then(tick).catch(function () {
       stopScanning();
-      hint.textContent = 'Camera access was blocked. Allow it in your browser settings, or find the client by name below.';
+      hint.textContent = 'Camera blocked. Allow it in settings, or search by name below.';
     });
   });
 
@@ -198,7 +198,7 @@
         if (asked !== search.value) return;
         setStats(data.stats);
         if (data.clients.length === 0) {
-          list.replaceChildren(el('li', search.value ? 'No clients match.' : 'No clients yet. Send someone your link to get your first.', 'hint'));
+          list.replaceChildren(el('li', search.value ? 'No clients match.' : 'No clients yet.', 'hint'));
           return;
         }
         list.replaceChildren.apply(list, data.clients.map(function (c) {
