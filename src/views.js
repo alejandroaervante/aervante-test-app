@@ -1,6 +1,8 @@
 // Server-rendered pages. Every dynamic value goes through esc().
 const { textColor, statusText } = require('./wallet');
 const { KINDS } = require('./reminders');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // Changes on every deploy, so phones never keep running an old copy of a script or stylesheet.
 const V = Date.now().toString(36);
@@ -50,7 +52,7 @@ const signOut = '<form method="post" action="/logout" class="inline"><button typ
 
 const kindOptions = (chosen) => Object.entries(KINDS).map(([key, k]) => `<option value="${key}"${key === chosen ? ' selected' : ''}>${k.label}</option>`).join('');
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
-const foot = `<footer class="foot"><a class="mark" href="/">${LOGO}Stampcard</a></footer>`;
+const foot = `<footer class="foot"><a class="mark" href="/">${LOGO}Stampcard</a><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>`;
 
 // Two even rows once a single row would get cramped.
 const columns = (total) => (total <= 6 ? total : Math.ceil(total / 2));
@@ -197,6 +199,7 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
       </label>` : ''}
       ${google && !signedIn ? `<button type="submit" class="google">${GOOGLE_G}Continue with Google</button>` : '<button type="submit">Create card</button>'}
       ${price ? `<p class="hint price">${esc(price)}. Cancel any time.</p>` : ''}
+      <p class="hint agree">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
     </div>
   </form>
 ${DEMO}
@@ -217,6 +220,7 @@ function join({ shop, error, values = {} }) {
       <input name="phone" type="tel" required autocomplete="tel" value="${esc(values.phone)}">
     </label>
     <button type="submit">Get my card</button>
+    <p class="hint agree">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
   </form>
   ${errorBox(error)}
 </main>
@@ -385,6 +389,19 @@ function paywall({ shop, owner, price, lapsed = false, error = '' }) {
 ${foot}`);
 }
 
+// The policy pages. Their text lives in src/legal as plain HTML we wrote ourselves.
+const LEGAL = Object.fromEntries(['privacy', 'terms'].map((name) => [name, fs.readFileSync(path.join(__dirname, 'legal', `${name}.html`), 'utf8')]));
+function legal(name, siteUrl) {
+  const title = name === 'privacy' ? 'Privacy Policy' : 'Terms of Service';
+  return layout(`${title} · Stampcard`, `
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a></header>
+<main class="page legal">
+  <h1>${title}</h1>
+  ${LEGAL[name].replaceAll('{{SITE_URL}}', esc(siteUrl))}
+</main>
+${foot}`);
+}
+
 function teamLink({ shop, member, token }) {
   return layout(`${shop.name} team`, `
 <main class="page">
@@ -412,4 +429,4 @@ function message(title, text) {
   return layout(title, `<main class="page"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p><p class="stack"><a href="/">Back to start</a></p></main>`);
 }
 
-module.exports = { home, join, card, staffLogin, staff, dashboard, paywall, teamLink, poster, message };
+module.exports = { legal, home, join, card, staffLogin, staff, dashboard, paywall, teamLink, poster, message };

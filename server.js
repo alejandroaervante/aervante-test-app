@@ -194,6 +194,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   // ---- Shop setup ----
 
   app.get('/', (req, res) => res.send(views.home(homeOptions(req))));
+  app.get('/privacy', (req, res) => res.send(views.legal('privacy', baseUrl(req))));
+  app.get('/terms', (req, res) => res.send(views.legal('terms', baseUrl(req))));
 
   app.post('/shops', throttleForms, (req, res) => {
     const b = req.body || {};

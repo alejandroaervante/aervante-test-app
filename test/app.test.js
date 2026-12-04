@@ -393,3 +393,15 @@ test('without a Stripe key every shop is free', async (t) => {
   assert.doesNotMatch(await (await fetch(url)).text(), /9\.99/);
   assert.strictEqual((await fetch(`${url}/s/${slug}/billing/checkout`, { method: 'POST', redirect: 'manual' })).status, 403);
 });
+
+test('privacy policy and terms pages', async (t) => {
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
+  t.after(() => server.close());
+  for (const [page, words] of [['privacy', /Google API Services User Data Policy/], ['terms', /State of New York/]]) {
+    const text = await (await fetch(`${url}/${page}`)).text();
+    assert.match(text, words);
+    assert.match(text, /Aervante LLC/);
+    assert.doesNotMatch(text, /\{\{/, 'no unfilled blanks');
+  }
+  assert.match(await (await fetch(url)).text(), /href="\/privacy"/);
+});

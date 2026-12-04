@@ -276,3 +276,15 @@ select:focus { outline: none; border-color: var(--ink); }
 .opts .wide { grid-column: 1 / -1; }
 .remind { grid-template-columns: 1fr 96px; gap: 12px; margin: 14px 0 10px; }
 .remind .wide { grid-column: 1 / -1; }
+
+/* Policy pages */
+.legal { max-width: 640px; }
+.legal h1 { margin-bottom: 20px; }
+.legal h2 { font-size: 1.15rem; margin: 36px 0 10px; }
+.legal h3 { font-size: .95rem; font-weight: 600; margin: 20px 0 6px; }
+.legal p, .legal li { color: #3b3b38; font-size: .95rem; line-height: 1.6; }
+.legal p { margin: 10px 0; }
+.legal ul { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; }
+.foot { display: grid; gap: 8px; justify-items: center; }
+.foot span a { text-decoration: underline; }
+.hint.agree { text-align: center; font-size: .78rem; }
