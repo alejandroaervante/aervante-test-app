@@ -5,12 +5,14 @@ const { openDb } = require('./src/db');
 const auth = require('./src/auth');
 const wallet = require('./src/wallet');
 const google = require('./src/google');
+const stripe = require('./src/stripe');
 const views = require('./src/views');
 
-function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange } = {}) {
+function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange, stripeApi = stripe } = {}) {
   const db = openDb(dbFile);
   const walletCfg = wallet.loadConfig(env);
   const googleCfg = google.loadConfig(env);
+  const billingCfg = stripe.loadConfig(env);
   const signupCode = env.SIGNUP_CODE || '';
   const app = express();
   app.set('trust proxy', 1);
@@ -20,14 +22,15 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     res.set({
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'same-origin',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com https://checkout.stripe.com https://billing.stripe.com",
     });
     if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
     next();
   });
-  // Changes must come from our own pages. Apple's Wallet service calls /wallet/ directly and is exempt.
+  // Changes must come from our own pages. Apple's Wallet service and Stripe call in directly and are exempt;
+  // each proves itself another way (a card's token, a signed payload).
   app.use((req, res, next) => {
-    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.path.startsWith('/wallet/')) return next();
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.path.startsWith('/wallet/') || req.path === '/stripe/webhook') return next();
     const site = req.get('sec-fetch-site');
     const origin = req.get('origin');
     let foreign = !!site && site !== 'same-origin' && site !== 'none';
@@ -37,6 +40,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (foreign) return res.status(403).send(views.message('Request blocked', 'That request did not come from this site.'));
     next();
   });
+  // Stripe signs the exact bytes it sent, so that one route keeps the body unparsed.
+  app.use('/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(express.json({ limit: '10kb' }));
   app.use(express.static(path.join(__dirname, 'public')));
@@ -50,6 +55,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     shopById: db.prepare('SELECT * FROM shops WHERE id = ?'),
     insertShop: db.prepare('INSERT INTO shops (id, slug, name, reward, stamps_required, color, pin_hash, created_at, owner_id) VALUES (?,?,?,?,?,?,?,?,?)'),
     shopsByOwner: db.prepare('SELECT * FROM shops WHERE owner_id = ? ORDER BY created_at'),
+    shopBySub: db.prepare('SELECT * FROM shops WHERE stripe_sub = ?'),
+    setBilling: db.prepare('UPDATE shops SET stripe_customer = ?, stripe_sub = ?, sub_status = ? WHERE id = ?'),
+    setSubStatus: db.prepare('UPDATE shops SET sub_status = ? WHERE id = ?'),
     setPin: db.prepare('UPDATE shops SET pin_hash = ? WHERE id = ?'),
     ownerById: db.prepare('SELECT * FROM owners WHERE id = ?'),
     ownerBySub: db.prepare('SELECT * FROM owners WHERE google_sub = ?'),
@@ -141,9 +149,13 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   };
   const canManage = (req, shop) => !!actor(req, shop);
 
+  // With billing on, a shop works only while its subscription is paid.
+  const paid = (shop) => !billingCfg || stripe.PAID.has(shop.sub_status);
+
   function requireStaff(req, res, next) {
     req.actor = actor(req, req.shop);
     if (!req.actor) return res.status(401).json({ error: 'Please sign in again.' });
+    if (!paid(req.shop)) return res.status(402).json({ error: 'This shop\'s subscription is not active.' });
     next();
   }
 
@@ -162,7 +174,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   const homeOptions = (req) => {
     const owner = currentOwner(req);
-    return { needsCode: !!signupCode, google: !!googleCfg, signedIn: !!owner, ownerEmail: owner ? owner.email || owner.name : '' };
+    return { needsCode: !!signupCode, google: !!googleCfg, price: billingCfg ? stripe.PRICE_TEXT : '', signedIn: !!owner, ownerEmail: owner ? owner.email || owner.name : '' };
   };
 
   function throttleForms(req, res, next) {
@@ -270,9 +282,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // ---- Client: join and card ----
 
-  app.get('/j/:slug', loadShop, (req, res) => res.send(views.join({ shop: req.shop })));
+  function requireOpen(req, res, next) {
+    if (!paid(req.shop)) return res.status(402).send(views.message('Not open yet', `${req.shop.name} has not switched its loyalty card on yet. Check back soon.`));
+    next();
+  }
 
-  app.post('/j/:slug', loadShop, throttleForms, (req, res) => {
+  app.get('/j/:slug', loadShop, requireOpen, (req, res) => res.send(views.join({ shop: req.shop })));
+
+  app.post('/j/:slug', loadShop, requireOpen, throttleForms, (req, res) => {
     const name = clip(req.body?.name, 40);
     // Accept digits typed in any script (for example Arabic-Indic), then keep digits only.
     const phone = String(req.body?.phone || '').normalize('NFKD').replace(/\p{Nd}/gu, (d) => String(digitValue(d))).replace(/\D/g, '');
@@ -347,6 +364,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   app.get('/s/:slug', loadShop, async (req, res) => {
     const who = actor(req, req.shop);
     if (!who) return res.send(views.staffLogin(loginOptions(req.shop)));
+    if (!paid(req.shop)) {
+      if (who.by !== 'owner') return res.status(402).send(views.message('Not switched on', 'This shop\'s subscription is not active. Ask the owner to switch it on.'));
+      return res.send(views.paywall({ shop: req.shop, owner: currentOwner(req), price: stripe.PRICE_TEXT, lapsed: !!req.shop.stripe_sub, error: req.query.pay === 'failed' ? 'The payment page could not be opened. Try again.' : '' }));
+    }
     const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
     const owner = who.by === 'owner' ? currentOwner(req) : null;
     const stamps = new Map(q.stampsBy.all(req.shop.id).map((row) => [row.who, row.stamps]));
@@ -360,11 +381,79 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       joinQr: await qrSvg(joinUrl),
       walletEnabled: !!walletCfg,
       owner,
+      billing: !!billingCfg && !!owner && !!req.shop.stripe_customer,
       shopCount: owner ? q.shopsByOwner.all(owner.id).length : 0,
       hasPin: !!req.shop.pin_hash,
       team,
       actingAs: who.member ? who.name : '',
     }));
+  });
+
+  // ---- Billing: one monthly subscription per shop, paid on Stripe's own pages ----
+
+  const billingOff = (res) => res.status(404).send(views.message('Not available', 'Payments are not set up on this site yet.'));
+  const applySubscription = (shop, { customer, sub, status }) => {
+    q.setBilling.run(customer || shop.stripe_customer || null, sub || shop.stripe_sub || null, status, shop.id);
+  };
+
+  app.post('/s/:slug/billing/checkout', loadShop, requireOwner, throttleForms, async (req, res) => {
+    if (!billingCfg) return billingOff(res);
+    const home = `${baseUrl(req)}/s/${req.shop.slug}`;
+    if (paid(req.shop)) return res.redirect(303, home);
+    try {
+      const session = await stripeApi.createCheckout(billingCfg, {
+        shop: req.shop,
+        email: currentOwner(req).email,
+        successUrl: `${home}/billing/done?session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: home,
+      });
+      res.redirect(303, session.url);
+    } catch (err) {
+      console.error(err.message);
+      res.redirect(303, `/s/${req.shop.slug}?pay=failed`);
+    }
+  });
+
+  // Stripe sends the owner back here after paying. The session is looked up at Stripe,
+  // so the shop switches on at once even if the webhook is a few seconds behind.
+  app.get('/s/:slug/billing/done', loadShop, requireOwner, async (req, res) => {
+    if (!billingCfg) return billingOff(res);
+    try {
+      const session = await stripeApi.getCheckout(billingCfg, String(req.query.session_id || ''));
+      if (session.client_reference_id === req.shop.id && session.status === 'complete' && session.subscription) {
+        applySubscription(req.shop, { customer: session.customer, sub: session.subscription, status: 'active' });
+      }
+    } catch (err) {
+      console.error(err.message);
+    }
+    res.redirect(303, `/s/${req.shop.slug}`);
+  });
+
+  app.post('/s/:slug/billing/portal', loadShop, requireOwner, throttleForms, async (req, res) => {
+    if (!billingCfg || !req.shop.stripe_customer) return billingOff(res);
+    try {
+      const portal = await stripeApi.createPortal(billingCfg, { customer: req.shop.stripe_customer, returnUrl: `${baseUrl(req)}/s/${req.shop.slug}` });
+      res.redirect(303, portal.url);
+    } catch (err) {
+      console.error(err.message);
+      res.status(502).send(views.message('Billing page unavailable', 'The billing page could not be opened. Please try again.'));
+    }
+  });
+
+  // Stripe tells us when a subscription starts, renews, fails or ends.
+  app.post('/stripe/webhook', (req, res) => {
+    const event = billingCfg ? stripeApi.readWebhook(billingCfg, req.body, req.get('stripe-signature')) : null;
+    if (!event) return res.sendStatus(400);
+    const obj = event.data?.object || {};
+    if (event.type === 'checkout.session.completed' && obj.subscription) {
+      const shop = q.shopById.get(String(obj.client_reference_id || ''));
+      if (shop) applySubscription(shop, { customer: obj.customer, sub: obj.subscription, status: 'active' });
+    } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
+      const shop = q.shopBySub.get(String(obj.id || '')) || q.shopById.get(String(obj.metadata?.shop || ''));
+      // An old, replaced subscription ending must not switch off the current one.
+      if (shop && (!shop.stripe_sub || shop.stripe_sub === obj.id)) applySubscription(shop, { customer: obj.customer, sub: obj.id, status: String(obj.status || 'canceled') });
+    }
+    res.sendStatus(200);
   });
 
   // ---- Team: each person gets their own link, and the owner can remove it ----
@@ -539,6 +628,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   app.locals.db = db;
   app.locals.walletEnabled = !!walletCfg;
   app.locals.googleEnabled = !!googleCfg;
+  app.locals.billingEnabled = !!billingCfg;
   return app;
 }
 
@@ -549,6 +639,7 @@ if (require.main === module) {
     console.log(`Stampcard running on http://localhost:${port}`);
     console.log(app.locals.googleEnabled ? 'Google sign-in: on' : 'Google sign-in: not configured (shops use a staff PIN), see README');
     console.log(app.locals.walletEnabled ? 'Apple Wallet: connected' : 'Apple Wallet: not configured (web cards only), see README');
+    console.log(app.locals.billingEnabled ? 'Payments: on' : 'Payments: not configured (shops are free), see README');
   });
 }
 

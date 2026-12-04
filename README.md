@@ -32,6 +32,12 @@ With `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, owners create and manage
 
 Without those variables the app falls back to the staff PIN at sign-up. Shops made that way keep working with their PIN.
 
+## Charge shops a monthly subscription
+
+Leave this out and every shop is free. Set `STRIPE_SECRET_KEY` and a shop works only while its owner pays $9.99 a month (set `STRIPE_PRICE_ID` to charge a Price you made in Stripe instead). Owners pay on Stripe Checkout and manage or cancel through Stripe's billing portal; clients never pay.
+
+In Stripe, add a webhook to `<BASE_URL>/stripe/webhook` for `checkout.session.completed`, `customer.subscription.updated` and `customer.subscription.deleted`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. That is how a cancelled or unpaid subscription switches a shop off. Turn on the customer portal in Stripe's settings so "Billing and cancel" works.
+
 ## Connect Apple Wallet
 
 You need a paid Apple Developer account.

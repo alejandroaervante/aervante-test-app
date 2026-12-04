@@ -147,7 +147,7 @@ const DEMO = `
   </section>
 `;
 
-function home({ error, values = {}, needsCode, google = false, signedIn = false, ownerEmail = '' }) {
+function home({ error, values = {}, needsCode, google = false, price = '', signedIn = false, ownerEmail = '' }) {
   const color = COLORS.some(([hex]) => hex === values.color) ? values.color : COLORS[0][0];
   const stamps = Number(values.stamps) >= 3 && Number(values.stamps) <= 12 ? Number(values.stamps) : 8;
   const sample = {
@@ -193,6 +193,7 @@ function home({ error, values = {}, needsCode, google = false, signedIn = false,
         <input name="code" required autocomplete="off">
       </label>` : ''}
       ${google && !signedIn ? `<button type="submit" class="google">${GOOGLE_G}Continue with Google</button>` : '<button type="submit">Create card</button>'}
+      ${price ? `<p class="hint price">${esc(price)}. Cancel any time.</p>` : ''}
     </div>
   </form>
 ${DEMO}
@@ -253,7 +254,7 @@ function staffLogin({ shop, error, google = false, hasPin = true }) {
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
 <main class="page" style="padding-top:8px">
@@ -312,6 +313,7 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
       <button type="submit" class="linklike">Turn the PIN off</button>
     </form>` : ''}
     <p class="hint owner-line">Signed in as ${esc(owner.email || owner.name)}. ${shopCount > 1 ? '<a href="/dashboard">All my cards</a> · ' : ''}<a href="/#create">Create another card</a></p>
+    ${billing ? `<form method="post" action="/s/${esc(shop.slug)}/billing/portal" class="inline"><button type="submit" class="linklike">Billing and cancel</button></form>` : ''}
   </section>` : ''}
   ${actingAs ? `<p class="hint owner-line">Stamping as ${esc(actingAs)}.</p>` : ''}
 
@@ -352,6 +354,23 @@ ${foot}`);
 ${foot}`);
 }
 
+function paywall({ shop, owner, price, lapsed = false, error = '' }) {
+  return layout(`Switch on ${shop.name}`, `
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signOut}</header>
+<main class="page">
+  <h1>${lapsed ? 'Your subscription ended' : 'Your card is ready'}</h1>
+  <p class="lead">${lapsed ? `Start it again to keep stamping cards at ${esc(shop.name)}. Your clients and their stamps are still here.` : `Switch on ${esc(shop.name)} to start adding clients.`}</p>
+  <div class="paycard">${cardFace(shop, { name: 'Your client', stamps: 2 })}</div>
+  ${errorBox(error)}
+  <form method="post" action="/s/${esc(shop.slug)}/billing/checkout" class="stack">
+    <button type="submit">${lapsed ? 'Start again' : 'Switch it on'} · ${esc(price)}</button>
+  </form>
+  <p class="hint stack">Cancel any time. You pay on Stripe's secure page; clients never pay anything.</p>
+  <p class="hint">Signed in as ${esc(owner.email || owner.name)}.</p>
+</main>
+${foot}`);
+}
+
 function teamLink({ shop, member, token }) {
   return layout(`${shop.name} team`, `
 <main class="page">
@@ -381,4 +400,4 @@ function message(title, text) {
   return layout(title, `<main class="page"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p><p class="stack"><a href="/">Back to start</a></p></main>`);
 }
 
-module.exports = { home, join, card, staffLogin, staff, dashboard, teamLink, poster, message };
+module.exports = { home, join, card, staffLogin, staff, dashboard, paywall, teamLink, poster, message };

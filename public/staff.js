@@ -25,7 +25,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ card: card }),
     }).then(function (r) {
-      if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+      if (r.status === 401 || r.status === 402) { location.reload(); throw new Error('Signed out'); }
       return r.json().then(function (data) {
         if (!r.ok) throw new Error(data.error || 'Something went wrong.');
         return data;
@@ -190,7 +190,7 @@
     fetch('/api/s/' + shop.slug + '/clients?q=' + encodeURIComponent(asked))
       .then(function (r) {
         // Signed out (or removed from the team): show the sign-in page instead of an empty list.
-        if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+        if (r.status === 401 || r.status === 402) { location.reload(); throw new Error('Signed out'); }
         return r.ok ? r.json() : { clients: [] };
       })
       .then(function (data) {

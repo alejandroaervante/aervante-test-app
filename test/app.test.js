@@ -267,3 +267,92 @@ test('Google sign-in: create a card, own it, and set a staff PIN', async (t) => 
   assert.strictEqual((await fetch(`${url}/logout`, { ...form({}), headers: { ...form({}).headers, Cookie: alice.owner } })).status, 303);
   assert.strictEqual((await get('/api/s/fade-room/clients', [alice.owner])).status, 401);
 });
+
+test('paywall: a shop works only while its subscription is paid', async (t) => {
+  const crypto = require('node:crypto');
+  const realStripe = require('../src/stripe');
+  const googleExchange = async (cfg, code) => ({ sub: `sub-${code}`, email: `${code}@example.com`, name: code });
+  const env = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' };
+  // Stands in for Stripe's API; webhook checking is the real code.
+  const sessions = {};
+  const stripeApi = {
+    ...realStripe,
+    createCheckout: async (cfg, { shop, successUrl }) => {
+      sessions.cs_1 = { client_reference_id: shop.id, status: 'complete', subscription: 'sub_1', customer: 'cus_1' };
+      return { url: `https://checkout.stripe.com/pay/cs_1#${successUrl}` };
+    },
+    getCheckout: async (cfg, id) => { if (!sessions[id]) throw new Error('no such session'); return sessions[id]; },
+    createPortal: async () => ({ url: 'https://billing.stripe.com/p/session' }),
+  };
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env, googleExchange, stripeApi }));
+  t.after(() => server.close());
+
+  const cookiesOf = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+  const get = (path, cookies = []) => fetch(`${url}${path}`, { redirect: 'manual', headers: { Cookie: cookies.join('; ') } });
+  const post = (path, cookies = [], data = {}) => fetch(`${url}${path}`, { ...form(data), headers: { ...form(data).headers, Cookie: cookies.join('; ') } });
+  const signIn = async (code, start) => {
+    const to = new URL(start.headers.get('location'));
+    const back = await get(`/auth/google/callback?code=${code}&state=${to.searchParams.get('state')}`, cookiesOf(start));
+    return cookiesOf(back).find((c) => c.startsWith('owner='));
+  };
+  const hook = (event, secret = 'whsec_x') => {
+    const body = JSON.stringify(event);
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');
+    return fetch(`${url}/stripe/webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${ts},v1=${sig}` }, body });
+  };
+
+  assert.match(await (await get('/')).text(), /\$9\.99 a month/);
+  const made = await fetch(`${url}/shops`, form({ name: 'Fade Room', reward: 'Free cut', stamps: 5, color: '#0b0b0c' }));
+  const alice = await signIn('alice', made);
+  const mallory = await signIn('mallory', await get('/auth/google'));
+
+  // Before paying: the owner sees the paywall, and nothing else works.
+  assert.match(await (await get('/s/fade-room', [alice])).text(), /Switch it on · \$9\.99 a month/);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 402);
+  assert.strictEqual((await get('/j/fade-room')).status, 402);
+  assert.strictEqual((await post('/j/fade-room', [], { name: 'Marcus', phone: '3055550101' })).status, 402);
+
+  // Only the owner can start a payment, and the result of someone else's payment cannot be claimed.
+  assert.strictEqual((await post('/s/fade-room/billing/checkout', [mallory])).status, 403);
+  assert.strictEqual((await get('/s/fade-room/billing/done?session_id=cs_1', [mallory])).status, 403);
+  const pay = await post('/s/fade-room/billing/checkout', [alice]);
+  assert.strictEqual(pay.status, 303);
+  assert.match(pay.headers.get('location'), /^https:\/\/checkout\.stripe\.com\//);
+  assert.match(pay.headers.get('location'), /billing\/done\?session_id=%7BCHECKOUT_SESSION_ID%7D/);
+  await get('/s/fade-room/billing/done?session_id=nope', [alice]);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 402, 'an unknown session pays for nothing');
+
+  // Coming back from Stripe switches the shop on.
+  assert.strictEqual((await get('/s/fade-room/billing/done?session_id=cs_1', [alice])).status, 303);
+  assert.match(await (await get('/s/fade-room', [alice])).text(), /Billing and cancel/);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200);
+  assert.strictEqual((await get('/j/fade-room')).status, 200);
+  assert.strictEqual((await post('/s/fade-room/billing/portal', [alice])).headers.get('location'), 'https://billing.stripe.com/p/session');
+  assert.strictEqual((await post('/s/fade-room/billing/portal', [mallory])).status, 403);
+
+  // Webhooks: forged or stale ones are refused; a cancellation switches the shop off.
+  const ended = { type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', customer: 'cus_1', status: 'canceled' } } };
+  assert.strictEqual((await hook(ended, 'wrong')).status, 400);
+  assert.strictEqual((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: JSON.stringify(ended) })).status, 400);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200);
+  assert.strictEqual((await hook({ ...ended, data: { object: { ...ended.data.object, id: 'sub_old' } } })).status, 200);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200, 'another subscription ending changes nothing');
+  assert.strictEqual((await hook(ended)).status, 200);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 402);
+  assert.match(await (await get('/s/fade-room', [alice])).text(), /Your subscription ended/);
+
+  // A failed payment keeps the shop on while Stripe retries.
+  await hook({ type: 'customer.subscription.updated', data: { object: { id: 'sub_1', customer: 'cus_1', status: 'past_due' } } });
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200);
+});
+
+test('without a Stripe key every shop is free', async (t) => {
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
+  t.after(() => server.close());
+  const { slug, act } = await setupShop(url);
+  assert.strictEqual((await act('stamp')).status, 200);
+  assert.strictEqual((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: '{}' })).status, 400);
+  assert.doesNotMatch(await (await fetch(url)).text(), /9\.99/);
+  assert.strictEqual((await fetch(`${url}/s/${slug}/billing/checkout`, { method: 'POST', redirect: 'manual' })).status, 403);
+});

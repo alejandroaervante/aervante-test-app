@@ -62,6 +62,10 @@ function openDb(file) {
   // Shops made before owner accounts existed have no owner and keep their PIN.
   const shopColumns = db.prepare('PRAGMA table_info(shops)').all().map((c) => c.name);
   if (!shopColumns.includes('owner_id')) db.exec('ALTER TABLE shops ADD COLUMN owner_id TEXT REFERENCES owners(id)');
+  // One Stripe subscription per shop; sub_status is Stripe's own word for its state.
+  for (const col of ['stripe_customer', 'stripe_sub', 'sub_status']) {
+    if (!shopColumns.includes(col)) db.exec(`ALTER TABLE shops ADD COLUMN ${col} TEXT`);
+  }
   const ownerColumns = db.prepare('PRAGMA table_info(owners)').all().map((c) => c.name);
   if (!ownerColumns.includes('session_version')) db.exec('ALTER TABLE owners ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0');
   // Who made each change: 'owner', 'pin', or a team member's id.

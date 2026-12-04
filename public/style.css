@@ -260,3 +260,7 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 @media print { .no-print { display: none !important; } .poster { padding-top: 96px; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Paywall */
+.paycard { margin: 20px 0 4px; max-width: 360px; }
+.hint.price { text-align: center; margin-top: 10px; }
