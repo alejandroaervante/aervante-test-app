@@ -145,38 +145,42 @@
 
   // ---- Sending links ----
 
-  // Opens the phone's share sheet (Messages, WhatsApp...), or copies the link where there is none.
-  function shareButton(btn, makeShare) {
+  // A link that opens the phone's Messages app with the text already written.
+  // iPhones want "&body=", Android wants "?body=".
+  function smsHref(phone, text) {
+    var apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+    return 'sms:' + (phone || '') + (apple ? '&' : '?') + 'body=' + encodeURIComponent(text);
+  }
+
+  // Copies only the link, and says so on the button.
+  function copyButton(btn, url) {
     if (!btn) return;
     var label = btn.textContent;
     btn.addEventListener('click', function () {
-      var data = makeShare();
-      if (navigator.share) {
-        // The link goes inside the message itself: some apps drop a separate link when there is text.
-        navigator.share({ text: data.text + '\n' + data.url }).catch(function () {});
-        return;
-      }
-      var done = function (text) {
+      var show = function (text) {
         btn.textContent = text;
         setTimeout(function () { btn.textContent = label; }, 2200);
       };
       // Last resort: show the link itself so it can be copied by hand.
-      var showLink = function () { btn.textContent = data.url.replace(/^https?:\/\//, ''); };
+      var showLink = function () { btn.textContent = url.replace(/^https?:\/\//, ''); };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(data.url).then(function () { done('Link copied'); }, showLink);
+        navigator.clipboard.writeText(url).then(function () { show('Copied'); }, showLink);
       } else {
         showLink();
       }
     });
   }
 
-  shareButton(document.getElementById('share-join'), function () {
-    return { title: shop.name + ' loyalty card', text: "Here's your " + shop.name + ' loyalty card. Tap the link to add it to your phone.', url: shop.joinUrl };
+  var joinText = "Here's your " + shop.name + ' loyalty card. Tap the link to add it to your phone: ' + shop.joinUrl;
+  var textJoin = document.getElementById('text-join');
+  if (textJoin) textJoin.href = smsHref('', joinText);
+  copyButton(document.getElementById('copy-join'), shop.joinUrl);
+
+  Array.prototype.forEach.call(document.querySelectorAll('.text-member'), function (link) {
+    link.href = smsHref('', link.dataset.name + ', this is your link to stamp cards at ' + shop.name + '. Open it on your phone and keep it to yourself: ' + link.dataset.url);
   });
-  Array.prototype.forEach.call(document.querySelectorAll('.share-member'), function (btn) {
-    shareButton(btn, function () {
-      return { title: shop.name + ' scanner', text: btn.dataset.name + ', this is your link to stamp cards at ' + shop.name + '. Open it on your phone and keep it to yourself.', url: btn.dataset.url };
-    });
+  Array.prototype.forEach.call(document.querySelectorAll('.copy-member'), function (btn) {
+    copyButton(btn, btn.dataset.url);
   });
 
   // ---- Client list ----
@@ -204,12 +208,10 @@
           var full = c.stamps >= shop.required;
           var go = button(full ? 'Redeem' : '+1 stamp', full ? '' : 'secondary', function () { act(full ? 'redeem' : 'stamp', c.id); });
           go.setAttribute('aria-label', (full ? 'Redeem reward for ' : 'Add a stamp for ') + c.name);
-          // Re-sends the client their own card, for a new phone or a lost link.
-          var send = button('Send card', 'linklike', function () {});
-          send.setAttribute('aria-label', 'Send ' + c.name + ' their card');
-          shareButton(send, function () {
-            return { title: shop.name + ' loyalty card', text: c.name + ', here is your ' + shop.name + ' loyalty card.', url: location.origin + '/c/' + c.id };
-          });
+          // Opens a text to this client with their own card link, for a new phone or a lost link.
+          var send = el('a', 'Text card', 'linklike');
+          send.href = smsHref(c.phone, c.name + ", here's your " + shop.name + ' loyalty card: ' + location.origin + '/c/' + c.id);
+          send.setAttribute('aria-label', 'Text ' + c.name + ' their card');
           li.append(info, send, go);
           return li;
         }));

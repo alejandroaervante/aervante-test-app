@@ -201,7 +201,8 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 /* Staff */
 .addclient { margin: 0 0 28px; }
 .addclient h2 { margin-bottom: 4px; }
-.addclient > button { margin-top: 14px; }
+.sendrow { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 14px; }
+.sendrow .secondary { width: auto; }
 .joincode { margin-top: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--field); }
 .joincode summary { list-style: none; cursor: pointer; padding: 14px 18px; font-size: .9rem; font-weight: 500; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
 .joincode summary::-webkit-details-marker { display: none; }
@@ -221,7 +222,8 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 .team li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .team li > span { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .team small { display: block; color: var(--muted); font-weight: 400; font-size: .8rem; font-variant-numeric: tabular-nums; }
-.team button.secondary { width: auto; height: 38px; padding: 0 14px; font-size: .85rem; flex: none; }
+.team .btn.secondary { width: auto; height: 38px; padding: 0 14px; font-size: .85rem; flex: none; }
+.team .linklike { font-size: .82rem; }
 .oldpin { display: block; margin-top: 18px; }
 .oldpin .hint { display: inline; }
 #scan-hint { margin-top: 14px; }
@@ -239,7 +241,7 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 .clients li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .clients li.hint { border: 0; }
 .clients li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-.clients .linklike { height: auto; padding: 0; font-size: .82rem; }
+.clients .linklike { font-size: .82rem; color: var(--muted); white-space: nowrap; }
 .clients small { display: block; color: var(--muted); font-weight: 400; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .clients button { width: auto; height: 38px; padding: 0 16px; font-size: .85rem; flex: none; }
 .share { margin-top: 36px; overflow-wrap: anywhere; }

@@ -266,7 +266,10 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
   <section class="addclient">
     <h2>Add a client</h2>
     <p class="hint">Text them your link. They tap it, enter a name and number, and the card is on their phone.</p>
-    <button type="button" id="share-join">Send the link</button>
+    <div class="sendrow">
+      <a class="btn" id="text-join" href="#">Text the link</a>
+      <button type="button" class="secondary" id="copy-join">Copy link</button>
+    </div>
     <details class="joincode"${stats.members === 0 ? ' open' : ''}>
       <summary>Or let them scan a code</summary>
       <div class="qr">${joinQr}</div>
@@ -294,7 +297,8 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
     <ul class="team">${team.map((m) => `
       <li>
         <span>${esc(m.name)}<small>${m.stamps} ${m.stamps === 1 ? 'stamp' : 'stamps'} given</small></span>
-        <button type="button" class="secondary share-member" data-name="${esc(m.name)}" data-url="${esc(m.link)}" aria-label="Send ${esc(m.name)} their link">Send link</button>
+        <a class="btn secondary text-member" href="#" data-name="${esc(m.name)}" data-url="${esc(m.link)}" aria-label="Text ${esc(m.name)} their link">Text link</a>
+        <button type="button" class="linklike copy-member" data-url="${esc(m.link)}" aria-label="Copy ${esc(m.name)}'s link">Copy</button>
         <form method="post" action="/s/${esc(shop.slug)}/team/${esc(m.id)}/remove" class="inline"><button type="submit" class="linklike" aria-label="Remove ${esc(m.name)}">Remove</button></form>
       </li>`).join('')}
     </ul>
