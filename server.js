@@ -281,13 +281,25 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (phone.length < 7 || phone.length > 15) return fail('Enter a valid mobile number.');
 
     let card = q.cardByPhone.get(req.shop.id, phone);
-    if (!card) {
+    if (card) {
+      // A number alone does not open someone's card: this browser must already hold it.
+      if (auth.readSealed(req, `card_${req.shop.id}`)?.id !== card.id) {
+        return res.status(409).send(views.join({ shop: req.shop, values: { name, phone: req.body?.phone }, error: 'That number already has a card here. Open it from Apple Wallet or your saved link, or ask at the counter and they will send it to you again.' }));
+      }
+    } else {
       card = { id: auth.randomId(16) };
       const now = Date.now();
       q.insertCard.run(card.id, req.shop.id, name, phone, auth.randomId(24), now, now);
     }
+    rememberCard(req, res, req.shop, card);
     res.redirect(303, `/c/${card.id}`);
   });
+
+  // Marks this browser as holding the card, so its owner can reopen it by number later.
+  const CARD_MS = 400 * 24 * 60 * 60 * 1000;
+  function rememberCard(req, res, shop, card) {
+    auth.setSealed(req, res, `card_${shop.id}`, { id: card.id }, CARD_MS);
+  }
 
   function loadCard(req, res, next) {
     const card = q.cardById.get(String(req.params.id));
@@ -298,6 +310,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   }
 
   app.get('/c/:id', loadCard, async (req, res) => {
+    // Opening the card's own link (first time, or re-sent by staff) is what proves it is theirs.
+    rememberCard(req, res, req.shop, req.card);
     res.send(views.card({
       shop: req.shop,
       card: req.card,

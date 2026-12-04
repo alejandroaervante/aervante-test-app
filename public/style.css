@@ -238,7 +238,8 @@ button.secondary, .btn.secondary { background: transparent; color: var(--ink); b
 .clients { list-style: none; padding: 0; margin: 6px 0 0; }
 .clients li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .clients li.hint { border: 0; }
-.clients li > span { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.clients li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.clients .linklike { height: auto; padding: 0; font-size: .82rem; }
 .clients small { display: block; color: var(--muted); font-weight: 400; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .clients button { width: auto; height: 38px; padding: 0 16px; font-size: .85rem; flex: none; }
 .share { margin-top: 36px; overflow-wrap: anywhere; }

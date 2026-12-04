@@ -203,7 +203,13 @@
           var full = c.stamps >= shop.required;
           var go = button(full ? 'Redeem' : '+1 stamp', full ? '' : 'secondary', function () { act(full ? 'redeem' : 'stamp', c.id); });
           go.setAttribute('aria-label', (full ? 'Redeem reward for ' : 'Add a stamp for ') + c.name);
-          li.append(info, go);
+          // Re-sends the client their own card, for a new phone or a lost link.
+          var send = button('Send card', 'linklike', function () {});
+          send.setAttribute('aria-label', 'Send ' + c.name + ' their card');
+          shareButton(send, function () {
+            return { title: shop.name + ' loyalty card', text: c.name + ', here is your ' + shop.name + ' loyalty card.', url: location.origin + '/c/' + c.id };
+          });
+          li.append(info, send, go);
           return li;
         }));
       }).catch(function () {});

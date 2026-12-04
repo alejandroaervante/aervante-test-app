@@ -210,7 +210,7 @@ function join({ shop, error, values = {} }) {
     <button type="submit">Get my card</button>
   </form>
   ${errorBox(error)}
-  <p class="hint stack">Already have a card? Enter the same number to open it.</p>
+  <p class="hint stack">Already have a card? Open it from Apple Wallet or your saved link, or ask at the counter.</p>
 </main>
 ${foot}`);
 }

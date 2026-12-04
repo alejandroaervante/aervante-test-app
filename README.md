@@ -60,7 +60,7 @@ For real use, any host that runs Node and gives you HTTPS and a persistent disk 
 
 ## Known limits
 
-- **No phone verification:** entering a number that already joined returns that card, so anyone who knows a client's number can open their card.
+- **No phone verification:** numbers are not confirmed by text message. A number that already has a card can only reopen it in the browser that holds the card; otherwise staff re-send the card from the client list.
 - **Apple only:** Android clients get the web card. Google Wallet is not built yet.
 - **No billing:** nothing charges shops yet. Shops made without Google sign-in are protected by their staff PIN only, and that PIN cannot be reset from the site.
 - **English only:** the pages are not translated, though names and phone numbers from any country work.

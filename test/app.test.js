@@ -27,6 +27,7 @@ async function setupShop(url, stamps = 3) {
   const joined = await fetch(`${url}/j/${slug}`, form({ name: 'Marcus', phone: '(305) 555-0101' }));
   assert.strictEqual(joined.status, 303);
   const cardId = joined.headers.get('location').split('/').pop();
+  const cardCookie = joined.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
   const act = async (action, card = cardId, withCookie = true) => {
     const r = await fetch(`${url}/api/s/${slug}/${action}`, {
       method: 'POST',
@@ -35,13 +36,13 @@ async function setupShop(url, stamps = 3) {
     });
     return { status: r.status, body: await r.json() };
   };
-  return { slug, cookie, cardId, act };
+  return { slug, cookie, cardId, cardCookie, act };
 }
 
 test('stamp, fill, redeem and undo', async (t) => {
   const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
   t.after(() => server.close());
-  const { slug, cardId, act, cookie } = await setupShop(url);
+  const { slug, cardId, cardCookie, act, cookie } = await setupShop(url);
 
   assert.strictEqual((await act('stamp', cardId, false)).status, 401, 'staff session required');
   assert.strictEqual((await act('stamp', 'nope')).status, 404);
@@ -65,9 +66,17 @@ test('stamp, fill, redeem and undo', async (t) => {
   assert.strictEqual(pub.visits, 3);
   assert.strictEqual(pub.phone, undefined, 'phone number is not exposed');
 
-  // Joining again with the same number returns the same card.
-  const again = await fetch(`${url}/j/${slug}`, form({ name: 'Marcus', phone: '305-555-0101' }));
+  // A number alone does not open the card: only the browser that holds it gets it back.
+  const rejoin = (cookies) => fetch(`${url}/j/${slug}`, { ...form({ name: 'Marcus', phone: '305-555-0101' }), headers: { ...form({}).headers, Cookie: cookies } });
+  const stranger = await rejoin('');
+  assert.strictEqual(stranger.status, 409);
+  assert.strictEqual(stranger.headers.get('location'), null);
+  const again = await rejoin(cardCookie);
   assert.strictEqual(again.headers.get('location'), `/c/${cardId}`);
+  // Opening the card's own link (as when staff re-send it) lets a new phone hold it too.
+  const reopened = await fetch(`${url}/c/${cardId}`);
+  const newPhone = reopened.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  assert.strictEqual((await rejoin(newPhone)).headers.get('location'), `/c/${cardId}`);
 
   const clients = await (await fetch(`${url}/api/s/${slug}/clients?q=marc`, { headers: { Cookie: cookie } })).json();
   assert.strictEqual(clients.clients.length, 1);
