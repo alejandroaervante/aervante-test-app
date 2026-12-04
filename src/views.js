@@ -1,6 +1,9 @@
 // Server-rendered pages. Every dynamic value goes through esc().
 const { textColor, statusText } = require('./wallet');
 
+// Changes on every deploy, so phones never keep running an old copy of a script or stylesheet.
+const V = Date.now().toString(36);
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
@@ -32,7 +35,7 @@ function layout(title, body, { scripts = '', bodyClass = '', preview = '' } = {}
 <link rel="icon" href="${ICON}">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=${V}">
 </head>
 <body class="${bodyClass}">
 ${body}
@@ -194,7 +197,7 @@ function home({ error, values = {}, needsCode, google = false, signedIn = false,
   </form>
 ${DEMO}
 </main>
-${foot}`, { scripts: '<script src="/home.js"></script>' });
+${foot}`, { scripts: `<script src="/home.js?v=${V}"></script>` });
 }
 
 function join({ shop, error, values = {} }) {
@@ -228,7 +231,7 @@ function card({ shop, card: c, qrSvg, walletEnabled }) {
   <p class="hint center">Show this code to collect a stamp.</p>
 </main>
 ${foot}`, {
-    scripts: `<script src="/card.js" data-card="${esc(JSON.stringify({ id: c.id }))}"></script>`,
+    scripts: `<script src="/card.js?v=${V}" data-card="${esc(JSON.stringify({ id: c.id }))}"></script>`,
   });
 }
 
@@ -311,7 +314,7 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, shop
   ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected yet. Clients get a web card until it is.</p>'}
 </main>`, {
     scripts: `<script src="/vendor/jsQR.js"></script>
-<script src="/staff.js" data-shop="${esc(JSON.stringify({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl }))}"></script>`,
+<script src="/staff.js?v=${V}" data-shop="${esc(JSON.stringify({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl }))}"></script>`,
   });
 }
 
@@ -367,7 +370,7 @@ function poster({ shop, qrSvg, joinUrl }) {
   <p class="hint">${esc(joinUrl.replace(/^https?:\/\//, ''))}</p>
   <button type="button" class="no-print" id="print">Print poster</button>
   <p class="foot">Stampcard</p>
-</main>`, { bodyClass: 'poster-page', scripts: '<script src="/poster.js"></script>' });
+</main>`, { bodyClass: 'poster-page', scripts: `<script src="/poster.js?v=${V}"></script>` });
 }
 
 function message(title, text) {
