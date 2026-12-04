@@ -170,7 +170,7 @@
   }
 
   shareButton(document.getElementById('share-join'), function () {
-    return { title: shop.name + ' loyalty card', text: 'Get your ' + shop.name + ' loyalty card: ' + shop.reward + ' after ' + shop.required + ' visits.', url: shop.joinUrl };
+    return { title: shop.name + ' loyalty card', text: "Here's your " + shop.name + ' loyalty card. Tap the link to add it to your phone.', url: shop.joinUrl };
   });
   Array.prototype.forEach.call(document.querySelectorAll('.share-member'), function (btn) {
     shareButton(btn, function () {

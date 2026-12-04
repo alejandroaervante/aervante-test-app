@@ -17,7 +17,7 @@ const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect wid
 
 const json = (data) => JSON.stringify(data).replace(/</g, '\\u003c');
 
-function layout(title, body, { scripts = '', bodyClass = '' } = {}) {
+function layout(title, body, { scripts = '', bodyClass = '', preview = '' } = {}) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -26,6 +26,9 @@ function layout(title, body, { scripts = '', bodyClass = '' } = {}) {
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#fbfbfa">
 <title>${esc(title)}</title>
+<meta property="og:title" content="${esc(title)}">${preview ? `
+<meta property="og:description" content="${esc(preview)}">
+<meta name="description" content="${esc(preview)}">` : ''}
 <link rel="icon" href="${ICON}">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -195,7 +198,7 @@ ${foot}`, { scripts: '<script src="/home.js"></script>' });
 }
 
 function join({ shop, error, values = {} }) {
-  return layout(`Join ${shop.name}`, `
+  return layout(`${shop.name} loyalty card`, `
 <main class="page">
   <p class="eyebrow">Loyalty card</p>
   <h1>${esc(shop.name)}</h1>
@@ -212,7 +215,7 @@ function join({ shop, error, values = {} }) {
   ${errorBox(error)}
   <p class="hint stack">Already have a card? Open it from Apple Wallet or your saved link, or ask at the counter.</p>
 </main>
-${foot}`);
+${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.` });
 }
 
 function card({ shop, card: c, qrSvg, walletEnabled }) {
