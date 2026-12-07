@@ -10,7 +10,9 @@ primary_region = 'ewr'
 [env]
   DB_FILE = '/data/app.db'
   PORT = '8080'
-  BASE_URL = 'https://stampcard-5f596b.fly.dev'
+  BASE_URL = 'https://usestampcard.com'
+  # Page visits on www or the old fly.dev address forward to BASE_URL.
+  CANONICAL_REDIRECT = '1'
 
 [[mounts]]
   source = 'data'

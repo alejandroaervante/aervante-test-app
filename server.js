@@ -28,6 +28,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
     next();
   });
+  // One address for people: page visits on any other host (www, the old address) move to BASE_URL.
+  // Wallet passes already on phones keep calling the host they were issued from, so /wallet/ stays put.
+  const home = env.CANONICAL_REDIRECT && env.BASE_URL ? new URL(env.BASE_URL) : null;
+  app.use((req, res, next) => {
+    if (!home || req.hostname === home.hostname || req.method !== 'GET' || req.path.startsWith('/wallet/')) return next();
+    res.redirect(301, home.origin + req.originalUrl);
+  });
+
   // Changes must come from our own pages. Apple's Wallet service and Stripe call in directly and are exempt;
   // each proves itself another way (a card's token, a signed payload).
   app.use((req, res, next) => {

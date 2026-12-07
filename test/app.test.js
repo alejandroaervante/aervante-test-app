@@ -405,3 +405,13 @@ test('privacy policy and terms pages', async (t) => {
   }
   assert.match(await (await fetch(url)).text(), /href="\/privacy"/);
 });
+
+test('other hosts redirect to the main address, except Wallet calls', async (t) => {
+  const env = { BASE_URL: 'https://usestampcard.example', CANONICAL_REDIRECT: '1' };
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env }));
+  t.after(() => server.close());
+  const page = await fetch(`${url}/j/some-shop?x=1`, { redirect: 'manual' });
+  assert.strictEqual(page.status, 301);
+  assert.strictEqual(page.headers.get('location'), 'https://usestampcard.example/j/some-shop?x=1');
+  assert.notStrictEqual((await fetch(`${url}/wallet/v1/devices/d/registrations/p`, { redirect: 'manual' })).status, 301);
+});
