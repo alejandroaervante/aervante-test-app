@@ -12,7 +12,7 @@ const views = require('./src/views');
 const TRIAL_DAYS = 30;
 const DEMO_SLUG = '_demo';
 
-function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange, stripeApi = stripe, pushUpdate = wallet.pushUpdate } = {}) {
+function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange, stripeApi = stripe, pushUpdate = wallet.pushUpdate, webPush = null } = {}) {
   const db = openDb(dbFile);
   const walletCfg = wallet.loadConfig(env);
   const googleCfg = google.loadConfig(env);
@@ -63,7 +63,16 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'inter', 'files'), { maxAge: '30d', immutable: true }));
   app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'bricolage-grotesque', 'files'), { maxAge: '30d', immutable: true }));
 
+  // Browser notifications, for phones without Apple Wallet (Android mostly).
+  const vapid = env.VAPID_PUBLIC && env.VAPID_PRIVATE ? { publicKey: env.VAPID_PUBLIC, privateKey: env.VAPID_PRIVATE } : null;
+  const sendWeb = webPush || ((sub, payload) => require('web-push').sendNotification(sub, payload, {
+    vapidDetails: { subject: 'mailto:info@aervante.com', ...vapid }, TTL: 24 * 60 * 60,
+  }));
+
   const q = {
+    subsForCard: db.prepare('SELECT * FROM push_subs WHERE card_id = ?'),
+    upsertSub: db.prepare('INSERT INTO push_subs (endpoint, card_id, p256dh, auth, created_at) VALUES (?,?,?,?,?) ON CONFLICT (endpoint) DO UPDATE SET card_id = excluded.card_id, p256dh = excluded.p256dh, auth = excluded.auth'),
+    deleteSub: db.prepare('DELETE FROM push_subs WHERE endpoint = ?'),
     shopBySlug: db.prepare('SELECT * FROM shops WHERE slug = ?'),
     shopById: db.prepare('SELECT * FROM shops WHERE id = ?'),
     insertShop: db.prepare('INSERT INTO shops (id, slug, name, reward, stamps_required, color, pin_hash, created_at, owner_id, kind) VALUES (?,?,?,?,?,?,?,?,?,?)'),
@@ -77,7 +86,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     // Cards with a Wallet pass on a phone that have had a visit and no reminder since.
     remindable: db.prepare(`SELECT c.* FROM cards c
       WHERE c.last_visit_at IS NOT NULL AND (c.reminded_at IS NULL OR c.reminded_at < c.last_visit_at)
-        AND EXISTS (SELECT 1 FROM devices d WHERE d.serial = c.id) LIMIT 2000`),
+        AND (EXISTS (SELECT 1 FROM devices d WHERE d.serial = c.id) OR EXISTS (SELECT 1 FROM push_subs p WHERE p.card_id = c.id)) LIMIT 2000`),
     setPin: db.prepare('UPDATE shops SET pin_hash = ? WHERE id = ?'),
     ownerById: db.prepare('SELECT * FROM owners WHERE id = ?'),
     ownerBySub: db.prepare('SELECT * FROM owners WHERE google_sub = ?'),
@@ -138,6 +147,19 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     reward: shop.reward,
     lastVisit: card.last_visit_at || null,
   });
+
+  // Sends a notification to every browser that asked for them on this card.
+  function notify(req, shop, card, body) {
+    if (!vapid) return;
+    const base = req ? baseUrl(req) : (env.BASE_URL || '').replace(/\/$/, '');
+    const payload = JSON.stringify({ title: shop.name, body, url: `${base}/c/${card.id}`, tag: card.id });
+    for (const sub of q.subsForCard.all(card.id)) {
+      Promise.resolve()
+        .then(() => sendWeb({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload))
+        // The browser has dropped this subscription: forget it.
+        .catch((err) => { if (err && (err.statusCode === 404 || err.statusCode === 410)) q.deleteSub.run(sub.endpoint); });
+    }
+  }
 
   function loadShop(req, res, next) {
     const shop = q.shopBySlug.get(String(req.params.slug));
@@ -364,7 +386,20 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       qrSvg: await qrSvg(`${baseUrl(req)}/c/${req.card.id}`),
       walletEnabled: !!walletCfg,
       demo: req.shop.slug === DEMO_SLUG,
+      pushKey: vapid ? vapid.publicKey : '',
     }));
+  });
+
+  // A client turns on notifications for their card in this browser.
+  app.post('/api/cards/:id/push', loadCard, (req, res) => {
+    const sub = req.body || {};
+    const endpoint = String(sub.endpoint || '');
+    const p256dh = String(sub.keys?.p256dh || '');
+    const key = String(sub.keys?.auth || '');
+    if (!vapid || !/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !p256dh || p256dh.length > 200 || !key || key.length > 100) return res.status(400).json({ error: 'Could not turn on notifications.' });
+    if (q.subsForCard.all(req.card.id).length >= 5) return res.status(429).json({ error: 'Too many devices on this card.' });
+    q.upsertSub.run(endpoint, req.card.id, p256dh, key, Date.now());
+    res.json({ ok: true });
   });
 
   // ---- Demo: a card anyone can try before signing up ----
@@ -385,6 +420,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     // Old demo cards are cleared out as new ones are made.
     db.prepare('DELETE FROM events WHERE card_id IN (SELECT id FROM cards WHERE shop_id = ? AND created_at < ?)').run(shop.id, now - 7 * reminders.DAY);
     db.prepare('DELETE FROM devices WHERE serial IN (SELECT id FROM cards WHERE shop_id = ? AND created_at < ?)').run(shop.id, now - 7 * reminders.DAY);
+    db.prepare('DELETE FROM push_subs WHERE card_id IN (SELECT id FROM cards WHERE shop_id = ? AND created_at < ?)').run(shop.id, now - 7 * reminders.DAY);
     db.prepare('DELETE FROM cards WHERE shop_id = ? AND created_at < ?').run(shop.id, now - 7 * reminders.DAY);
     const card = { id: auth.randomId(16) };
     q.insertCard.run(card.id, shop.id, 'You', `demo${auth.randomId(8)}`, auth.randomId(24), now, now);
@@ -404,6 +440,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     q.setVisit.run(now, card.id);
     Object.assign(card, change, { updated_at: now, last_visit_at: now });
     pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
+    notify(req, req.shop, card, card.stamps === 0 ? 'Reward claimed. Your card starts again.' : `Stamp added. ${wallet.statusText(req.shop, card)}.`);
     res.json(publicCard(req.shop, card));
   });
 
@@ -542,7 +579,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // Finds every card that is due and updates its pass, which is what alerts the phone.
   function sendReminders(now = Date.now()) {
-    if (!walletCfg) return 0;
+    if (!walletCfg && !vapid) return 0;
     const shops = new Map();
     let sent = 0;
     for (const card of q.remindable.all()) {
@@ -550,7 +587,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       const shop = shops.get(card.shop_id);
       const days = reminders.daysFor(shop);
       if (!days || !paid(shop) || card.last_visit_at + days * reminders.DAY > now) continue;
-      q.setReminder.run(reminders.nextText(shop, card), now, now, card.id);
+      const text = reminders.nextText(shop, card);
+      q.setReminder.run(text, now, now, card.id);
+      notify(null, shop, card, text.replace(/\u200b/g, ''));
       pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
       sent++;
     }
@@ -664,6 +703,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       if (req.params.action === 'stamp') q.setVisit.run(now, card.id);
       Object.assign(card, change, { updated_at: now });
       pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
+      if (req.params.action === 'stamp') notify(req, req.shop, card, `Stamp added. ${wallet.statusText(req.shop, card)}.`);
+      if (req.params.action === 'redeem') notify(req, req.shop, card, 'Reward claimed. Your card starts again.');
     }
     res.json({ changed: !!change, card: publicCard(req.shop, card), stats: q.stats.get(req.shop.id) });
   });

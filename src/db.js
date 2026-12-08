@@ -58,6 +58,13 @@ function openDb(file) {
       type TEXT NOT NULL,
       at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS push_subs (
+      endpoint TEXT PRIMARY KEY,
+      card_id TEXT NOT NULL REFERENCES cards(id),
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
   `);
   // Shops made before owner accounts existed have no owner and keep their PIN.
   const shopColumns = db.prepare('PRAGMA table_info(shops)').all().map((c) => c.name);

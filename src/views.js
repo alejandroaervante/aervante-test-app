@@ -172,13 +172,13 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
     shop: { name: values.name || 'Your business', reward: values.reward ?? KINDS[kind].reward, color, stamps_required: stamps, kind },
     card: { name: 'Alex', stamps: 3 },
   };
-  return layout('Stampcard: loyalty cards for Apple Wallet', `
+  return layout('Stampcard: the loyalty card that brings clients back', `
 <header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signedIn ? '<a href="/dashboard">My dashboard</a>' : google ? '<a href="/auth/google">Sign in</a>' : '<a href="#create">Create my card</a>'}</header>
 <main class="home">
   <form class="hero" id="create" method="post" action="/shops">
     <div class="hero-copy">
-      <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
-      <p class="lead">Clients keep your card on their phone. You stamp it with your camera.</p>
+      <h1>The loyalty card that brings clients back.</h1>
+      <p class="lead">It lives on their phone and reminds them when they're due. More repeat visits, for $9.99 a month.</p>
     </div>
 
     <div class="hero-card">
@@ -222,14 +222,26 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
       <p class="hint agree">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
     </div>
   </form>
+  <section class="nudge">
+    <div class="nudge-copy">
+      <h2>Their phone tells them it's time.</h2>
+      <p>Three weeks after a cut, their lock screen lights up with your name on it. You don't text anyone. You don't chase anyone.</p>
+      <p class="math"><strong>One client coming back once pays for the month.</strong> Every visit after that is yours.</p>
+    </div>
+    <ul class="alerts" aria-hidden="true">
+      <li><i style="background:#0b0b0c"></i><div><b>Fade Room</b><span>Time to bring that fade back.</span></div><time>now</time></li>
+      <li><i style="background:#b5532c"></i><div><b>Gloss Nail Bar</b><span>Time for a fill.</span></div><time>9:41</time></li>
+      <li><i style="background:#1d3b2a"></i><div><b>Corner Coffee</b><span>Your free coffee is waiting.</span></div><time>Tue</time></li>
+    </ul>
+  </section>
   <ul class="perks">
-    <li><h3>In their Wallet</h3><p>Your card sits next to their bank cards.</p></li>
-    <li><h3>Brings them back</h3><p>&ldquo;Time to bring that fade back.&rdquo; Sent for you.</p></li>
+    <li><h3>iPhone and Android</h3><p>Apple Wallet on iPhone. A card with notifications on Android.</p></li>
+    <li><h3>Nothing to download</h3><p>Clients scan your QR code and they're in.</p></li>
     <li><h3>Scan to stamp</h3><p>Your phone camera does the punching.</p></li>
   </ul>
 ${DEMO}
   <section class="cta">
-    <h2>Get your card live today.</h2>
+    <h2>Fill your slow days for $9.99 a month.</h2>
     <a class="btn" href="#create">Create my card</a>
   </section>
 </main>
@@ -257,7 +269,7 @@ function join({ shop, error, values = {} }) {
 ${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.`, bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}` });
 }
 
-function card({ shop, card: c, qrSvg, walletEnabled, demo = false }) {
+function card({ shop, card: c, qrSvg, walletEnabled, demo = false, pushKey = '' }) {
   return layout(`${shop.name} loyalty card`, `
 <main class="page cardpage">
   ${demo ? `<section class="demobar"><div><strong>This is a demo card</strong><span>Your clients get one like it. Tap to stamp it.</span></div><button type="button" id="demo-stamp">Stamp it</button></section>` : `<p class="hi">Hi ${esc(c.name)}</p>`}
@@ -268,6 +280,7 @@ function card({ shop, card: c, qrSvg, walletEnabled, demo = false }) {
     <p class="hint progress-foot"><span>Reward: ${esc(shop.reward)}</span><span id="last"></span></p>
   </section>
   ${walletEnabled ? `<a class="wallet-badge" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden><img src="/add-to-apple-wallet.svg" alt="Add to Apple Wallet" width="178" height="55"></a>` : ''}
+  ${pushKey ? '<button type="button" class="secondary notify" id="notify" hidden>Turn on notifications</button>' : ''}
   <section class="panel showqr">
     <div class="qr">${qrSvg}</div>
     <div><h2>Show this to get a stamp</h2><p class="hint">Staff scan it when you visit.</p></div>
@@ -277,7 +290,7 @@ function card({ shop, card: c, qrSvg, walletEnabled, demo = false }) {
 </main>
 ${foot}`, {
     bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}`,
-    scripts: `<script src="/card.js?v=${V}" data-card="${esc(JSON.stringify({ id: c.id, demo }))}"></script>`,
+    scripts: `<script src="/card.js?v=${V}" data-card="${esc(JSON.stringify({ id: c.id, demo, pushKey }))}"></script>`,
   });
 }
 

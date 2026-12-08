@@ -412,13 +412,37 @@ test('demo card: anyone can make one and stamp it, and it is walled off from rea
   assert.strictEqual((await fetch(`${url}/api/demo/${cardId}/stamp`, { method: 'POST' })).status, 404);
 });
 
+test('browser notifications: a stamp and a reminder reach a card that asked for them', async (t) => {
+  const sent = [];
+  const app = createApp({ dbFile: ':memory:', env: { VAPID_PUBLIC: 'pub', VAPID_PRIVATE: 'priv', BASE_URL: 'https://cards.example.com' }, webPush: async (sub, payload) => sent.push({ sub, ...JSON.parse(payload) }) });
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const { cardId, act } = await setupShop(url);
+  const subscribe = (body) => fetch(`${url}/api/cards/${cardId}/push`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  assert.match(await (await fetch(`${url}/c/${cardId}`)).text(), /Turn on notifications/);
+  assert.strictEqual((await subscribe({ endpoint: 'http://plain.example/x', keys: { p256dh: 'k', auth: 'a' } })).status, 400);
+  assert.strictEqual((await subscribe({ endpoint: 'https://push.example/x', keys: { p256dh: 'k', auth: 'a' } })).status, 200);
+
+  await act('stamp');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(sent.length, 1);
+  assert.match(sent[0].body, /^Stamp added\. \d+ more visits to go\.$/);
+  assert.strictEqual(sent[0].url, `https://cards.example.com/c/${cardId}`);
+  assert.strictEqual(sent[0].sub.endpoint, 'https://push.example/x');
+
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 40 * 24 * 60 * 60 * 1000), 1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(sent.length, 2);
+  assert.strictEqual(sent[1].body, 'Been a while. Come see us.');
+});
+
 test('without a Stripe key every shop is free', async (t) => {
   const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
   t.after(() => server.close());
   const { slug, act } = await setupShop(url);
   assert.strictEqual((await act('stamp')).status, 200);
   assert.strictEqual((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: '{}' })).status, 400);
-  assert.doesNotMatch(await (await fetch(url)).text(), /9\.99/);
+  assert.doesNotMatch(await (await fetch(url)).text(), /Free for 30 days/);
   assert.strictEqual((await fetch(`${url}/s/${slug}/billing/checkout`, { method: 'POST', redirect: 'manual' })).status, 403);
 });
 

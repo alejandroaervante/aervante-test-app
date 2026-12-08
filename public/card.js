@@ -81,6 +81,44 @@
       .catch(function () {});
   }
 
+  // Notifications from the browser, for phones without Apple Wallet.
+  var notifyBtn = document.getElementById('notify');
+  function keyBytes(b64) {
+    var raw = atob((b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function saveSub(sub) {
+    return fetch('/api/cards/' + encodeURIComponent(CARD.id) + '/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sub) });
+  }
+  if (notifyBtn && CARD.pushKey && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && Notification.permission !== 'denied') {
+    navigator.serviceWorker.register('/sw.js').then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (sub) {
+        notifyBtn.hidden = false;
+        if (sub && Notification.permission === 'granted') {
+          // Already on in this browser: make sure this card has it too.
+          saveSub(sub);
+          notifyBtn.textContent = 'Notifications are on';
+          notifyBtn.disabled = true;
+          return;
+        }
+        notifyBtn.addEventListener('click', function () {
+          notifyBtn.disabled = true;
+          Notification.requestPermission().then(function (answer) {
+            if (answer !== 'granted') throw new Error('blocked');
+            return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(CARD.pushKey) });
+          }).then(saveSub).then(function () {
+            notifyBtn.textContent = 'Notifications are on';
+          }).catch(function () {
+            notifyBtn.disabled = false;
+            notifyBtn.textContent = 'Notifications are blocked on this phone';
+          });
+        });
+      });
+    }).catch(function () {});
+  }
+
   var demo = document.getElementById('demo-stamp');
   if (demo) demo.addEventListener('click', function () {
     demo.disabled = true;
