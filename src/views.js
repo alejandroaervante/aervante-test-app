@@ -171,8 +171,7 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
 <main class="home">
   <form class="hero" id="create" method="post" action="/shops">
     <div class="hero-copy">
-      <p class="pill"><i></i>No app to download</p>
-      <h1>The loyalty card that lives in <em>Apple&nbsp;Wallet.</em></h1>
+      <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
       <p class="lead">Clients keep your card on their phone. You stamp it with your camera.</p>
     </div>
 
@@ -214,9 +213,9 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
     </div>
   </form>
   <ul class="perks">
-    <li><span class="ico">${ICONS.wallet}</span><h3>In their Wallet</h3><p>Your card sits next to their bank cards.</p></li>
-    <li><span class="ico">${ICONS.bell}</span><h3>Brings them back</h3><p>&ldquo;Time to bring that fade back.&rdquo; Sent for you.</p></li>
-    <li><span class="ico">${ICONS.scan}</span><h3>Scan to stamp</h3><p>Your phone camera does the punching.</p></li>
+    <li><h3>In their Wallet</h3><p>Your card sits next to their bank cards.</p></li>
+    <li><h3>Brings them back</h3><p>&ldquo;Time to bring that fade back.&rdquo; Sent for you.</p></li>
+    <li><h3>Scan to stamp</h3><p>Your phone camera does the punching.</p></li>
   </ul>
 ${DEMO}
   <section class="cta">

@@ -101,25 +101,22 @@ button.secondary, .btn.secondary { background: var(--field); color: var(--ink); 
 .hero { display: grid; gap: 28px; grid-template-areas: "copy" "card" "go"; padding: clamp(16px, 4vw, 48px) 0 clamp(56px, 8vw, 104px); scroll-margin-top: 12px; }
 .hero-copy { grid-area: copy; }
 .hero h1 { font-size: clamp(2.5rem, 6vw, 4.1rem); font-weight: 750; letter-spacing: -0.045em; line-height: .98; text-wrap: balance; }
-.hero h1 em { font-style: normal; color: var(--accent); }
-.pill { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; padding: 6px 12px 6px 10px; font-size: .8rem; font-weight: 550; background: var(--field); border: 1px solid var(--line); border-radius: 99px; }
-.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .hero .lead { font-size: clamp(1.02rem, 1.6vw, 1.15rem); max-width: 30em; margin-top: 16px; text-wrap: pretty; }
 .hero-card { grid-area: card; border-radius: 28px; padding: clamp(18px, 4vw, 40px); border: 1px solid var(--line);
-  background: radial-gradient(70% 55% at 85% 0%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 70%), radial-gradient(60% 50% at 0% 100%, #ffe2b8, transparent 70%), #efe9dd; }
+  background: #ebe6dc; }
 .preview .card { transform: rotate(-2deg); transition: transform .4s cubic-bezier(.2, .8, .2, 1); }
 .hero-card:hover .preview .card { transform: none; }
 .opts { background: var(--field); border-radius: 18px; padding: 16px; box-shadow: var(--lift); }
 .perks { list-style: none; margin: 0; padding: 0 0 clamp(40px, 6vw, 72px); display: grid; gap: 14px; }
-.perks li { background: var(--field); border: 1px solid var(--line); border-radius: 18px; padding: 22px; box-shadow: var(--lift); }
-.perks h3 { font-family: var(--display); font-size: 1.15rem; font-weight: 650; letter-spacing: -0.02em; margin: 14px 0 4px; }
+.perks li { padding: 20px 0 0; border-top: 2px solid var(--ink); }
+.perks h3 { font-family: var(--display); font-size: 1.25rem; font-weight: 650; letter-spacing: -0.02em; margin: 0 0 4px; }
 .perks p { color: var(--muted); font-size: .95rem; }
 .ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
 .ico svg { width: 22px; height: 22px; }
 .cta { margin: 0 0 32px; padding: clamp(36px, 7vw, 72px) 24px; border-radius: 28px; background: var(--ink); color: #fff; text-align: center; display: grid; gap: 22px; justify-items: center; }
 .cta h2 { font-size: clamp(1.7rem, 4.5vw, 2.6rem); font-weight: 700; letter-spacing: -0.04em; }
 .cta .btn { width: auto; padding: 0 28px; background: var(--accent); border-color: var(--accent); }
-@media (min-width: 760px) { .perks { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 760px) { .perks { grid-template-columns: repeat(3, 1fr); gap: 32px; } }
 .preview .card { max-width: 400px; margin: 0 auto; }
 .opts { display: grid; grid-template-columns: 1fr 84px; gap: 12px; max-width: 400px; margin: 26px auto 0; }
 .opts .label { grid-column: 1 / -1; }
