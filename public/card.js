@@ -81,6 +81,16 @@
       .catch(function () {});
   }
 
+  var demo = document.getElementById('demo-stamp');
+  if (demo) demo.addEventListener('click', function () {
+    demo.disabled = true;
+    fetch('/api/demo/' + encodeURIComponent(CARD.id) + '/stamp', { method: 'POST' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (card) { if (card) render(card); })
+      .catch(function () {})
+      .then(function () { demo.disabled = false; });
+  });
+
   refresh();
   setInterval(refresh, 2500);
   document.addEventListener('visibilitychange', refresh);

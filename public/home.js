@@ -23,6 +23,15 @@
     for (var i = 0; i < total; i++) dots.children[i].className = 'dot' + (i < filled ? ' on' : '');
   }
 
+  // Picking a kind of business swaps the artwork, and the reward too unless they wrote their own.
+  var rewardTouched = false;
+  form.reward.addEventListener('input', function () { rewardTouched = true; });
+  form.addEventListener('change', function (e) {
+    if (e.target.name !== 'kind') return;
+    card.dataset.kind = e.target.value;
+    if (!rewardTouched) form.reward.value = e.target.dataset.reward;
+  });
+
   form.addEventListener('input', update);
   form.addEventListener('change', update);
   update();

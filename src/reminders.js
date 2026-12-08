@@ -3,12 +3,13 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // For each kind: how long after a visit a client is usually due, and a few ways to say so.
 const KINDS = {
-  barber: { label: 'Barber', days: 21, lines: ['Time to bring that fade back.', 'Your cut is due. Come through.', 'Getting a little grown out? We got you.'] },
-  nails: { label: 'Nails', days: 18, lines: ['Time for a fill.', 'Your nails are due for a refresh.', 'Ready for a new set?'] },
-  lashes: { label: 'Lashes', days: 18, lines: ['Time for a lash fill.', 'Keep them full. Your fill is due.', 'Your lashes are ready for a refresh.'] },
-  salon: { label: 'Hair salon', days: 42, lines: ['Time for a refresh.', 'Your hair is due for some love.', 'Ready for your next appointment?'] },
-  cafe: { label: 'Coffee or food', days: 7, lines: ['Been a minute. Come grab one.', 'Your usual is waiting.', 'We saved your spot.'] },
-  other: { label: 'Other', days: 30, lines: ['Been a while. Come see us.', 'We miss you. Stop by soon.', 'Your card is waiting for its next stamp.'] },
+  barber: { label: 'Barber', reward: 'Free cut', days: 21, lines: ['Time to bring that fade back.', 'Your cut is due. Come through.', 'Getting a little grown out? We got you.'] },
+  nails: { label: 'Nails', reward: 'Free fill', days: 18, lines: ['Time for a fill.', 'Your nails are due for a refresh.', 'Ready for a new set?'] },
+  lashes: { label: 'Lashes', reward: 'Free fill', days: 18, lines: ['Time for a lash fill.', 'Keep them full. Your fill is due.', 'Your lashes are ready for a refresh.'] },
+  skin: { label: 'Skincare', reward: 'Free facial', days: 28, lines: ['Time for your next facial.', 'Your skin is due for a refresh.', 'Ready to glow again?'] },
+  salon: { label: 'Hair salon', reward: 'Free blowout', days: 42, lines: ['Time for a refresh.', 'Your hair is due for some love.', 'Ready for your next appointment?'] },
+  cafe: { label: 'Coffee or food', reward: 'Free coffee', days: 7, lines: ['Been a minute. Come grab one.', 'Your usual is waiting.', 'We saved your spot.'] },
+  other: { label: 'Other', reward: 'Free visit', days: 30, lines: ['Been a while. Come see us.', 'We miss you. Stop by soon.', 'Your card is waiting for its next stamp.'] },
 };
 
 const kindOf = (shop) => KINDS[shop.kind] || KINDS.other;

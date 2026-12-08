@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const http2 = require('node:http2');
 const sharp = require('sharp');
 const { PKPass } = require('passkit-generator');
+const { artFor } = require('./art');
 
 // Accepts PEM text, a file path, or base64-encoded PEM (handy for host env vars).
 function loadPem(value) {
@@ -59,7 +60,9 @@ function stripSvg(shop, stamps) {
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
-    `<rect width="${W}" height="${H}" fill="${shop.color}"/>${out}</svg>`;
+    `<rect width="${W}" height="${H}" fill="${shop.color}"/>` +
+    `<g transform="translate(262 4) rotate(-12 60 60) scale(5)" fill="none" stroke="${fg}" stroke-opacity="0.13" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">${artFor(shop.kind)}</g>` +
+    `${out}</svg>`;
 }
 
 function iconSvg(shop) {

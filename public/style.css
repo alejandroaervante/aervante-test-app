@@ -372,3 +372,31 @@ select {
 .foot { display: grid; gap: 8px; justify-items: center; }
 .foot span a { text-decoration: underline; }
 .hint.agree { text-align: center; font-size: .78rem; }
+
+/* Card artwork, by kind of business */
+.card-art { position: absolute; right: -22px; bottom: -26px; z-index: -1; width: 170px; height: 170px; fill: none; stroke: var(--on); stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; opacity: .09; transform: rotate(-12deg); pointer-events: none; }
+.card[data-kind] .card-art[class*="art-"] { display: none; }
+.card[data-kind="barber"] .art-barber, .card[data-kind="nails"] .art-nails, .card[data-kind="lashes"] .art-lashes, .card[data-kind="skin"] .art-skin, .card[data-kind="salon"] .art-salon, .card[data-kind="cafe"] .art-cafe, .card[data-kind="other"] .art-other { display: block; }
+.screen .card-art { width: 96px; height: 96px; right: -12px; bottom: -14px; }
+.sheet-card .card-art { display: none; }
+
+/* Quick start */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips label { display: block; cursor: pointer; }
+.chips input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; border: 0; }
+.chips span { display: block; padding: 8px 14px; font-size: .9rem; font-weight: 550; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 99px; transition: background .15s, color .15s; }
+.chips input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); }
+.chips input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; }
+.tweak { max-width: 400px; margin: 22px auto 0; }
+.tweak summary { cursor: pointer; text-align: center; font-size: .88rem; font-weight: 500; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; list-style: none; }
+.tweak summary::-webkit-details-marker { display: none; }
+.tweak .opts { margin-top: 14px; }
+.trydemo { justify-self: center; color: var(--ink); font-weight: 550; }
+
+/* Demo card and trial */
+.demobar { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 14px 16px; border-radius: 16px; background: var(--ink); color: #fff; }
+.demobar div { flex: 1; display: grid; }
+.demobar span { font-size: .85rem; opacity: .7; }
+.demobar button { width: auto; height: 42px; padding: 0 18px; background: var(--accent); border-color: var(--accent); }
+.trialbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; padding: 10px 14px; font-size: .88rem; border-radius: 12px; background: var(--accent-soft); }
+.trialbar .linklike { color: var(--ink); font-weight: 600; font-size: .88rem; }

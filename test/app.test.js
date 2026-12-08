@@ -308,7 +308,8 @@ test('paywall: a shop works only while its subscription is paid', async (t) => {
     getCheckout: async (cfg, id) => { if (!sessions[id]) throw new Error('no such session'); return sessions[id]; },
     createPortal: async () => ({ url: 'https://billing.stripe.com/p/session' }),
   };
-  const { server, url } = await listen(createApp({ dbFile: ':memory:', env, googleExchange, stripeApi }));
+  const app = createApp({ dbFile: ':memory:', env, googleExchange, stripeApi });
+  const { server, url } = await listen(app);
   t.after(() => server.close());
 
   const cookiesOf = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
@@ -331,7 +332,15 @@ test('paywall: a shop works only while its subscription is paid', async (t) => {
   const alice = await signIn('alice', made);
   const mallory = await signIn('mallory', await get('/auth/google'));
 
-  // Before paying: the owner sees the paywall, and nothing else works.
+  // A new shop is free for 30 days with no card, and says how long is left.
+  assert.match(await (await get('/')).text(), /Free for 30 days, no card needed/);
+  assert.match(await (await get('/s/fade-room', [alice])).text(), /Free trial: 30 days left/);
+  assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200);
+  assert.strictEqual((await get('/j/fade-room')).status, 200);
+  app.locals.db.prepare('UPDATE shops SET created_at = ? WHERE slug = ?').run(Date.now() - 31 * 24 * 60 * 60 * 1000, 'fade-room');
+  assert.match(await (await get('/s/fade-room', [alice])).text(), /Your free trial is over/);
+
+  // After the trial: the owner sees the paywall, and nothing else works.
   assert.match(await (await get('/s/fade-room', [alice])).text(), /Switch it on · \$9\.99 a month/);
   assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 402);
   assert.strictEqual((await get('/j/fade-room')).status, 402);
@@ -382,6 +391,25 @@ test('paywall: a shop works only while its subscription is paid', async (t) => {
   // A failed payment keeps the shop on while Stripe retries.
   await hook({ type: 'customer.subscription.updated', data: { object: { id: 'sub_1', customer: 'cus_1', status: 'past_due' } } });
   assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200);
+});
+
+test('demo card: anyone can make one and stamp it, and it is walled off from real shops', async (t) => {
+  const { server, url } = await listen(createApp({ dbFile: ':memory:', env: { STRIPE_SECRET_KEY: 'sk_test_x' } }));
+  t.after(() => server.close());
+  const made = await fetch(`${url}/demo`, form({}));
+  assert.strictEqual(made.status, 303);
+  const id = made.headers.get('location').split('/').pop();
+  assert.match(await (await fetch(`${url}/c/${id}`)).text(), /This is a demo card/);
+  const stamp = () => fetch(`${url}/api/demo/${id}/stamp`, { method: 'POST' }).then((r) => r.json());
+  assert.strictEqual((await stamp()).stamps, 1);
+  for (let i = 0; i < 4; i++) await stamp();
+  const again = await stamp();
+  assert.deepStrictEqual([again.stamps, again.rewards], [0, 1], 'a full demo card redeems and starts again');
+  assert.strictEqual((await fetch(`${url}/j/_demo`)).status, 404);
+
+  // A real card cannot be stamped through the demo door.
+  const { cardId } = await setupShop(url);
+  assert.strictEqual((await fetch(`${url}/api/demo/${cardId}/stamp`, { method: 'POST' })).status, 404);
 });
 
 test('without a Stripe key every shop is free', async (t) => {

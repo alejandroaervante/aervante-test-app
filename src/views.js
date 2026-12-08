@@ -1,6 +1,7 @@
 // Server-rendered pages. Every dynamic value goes through esc().
 const { textColor, statusText } = require('./wallet');
 const { KINDS } = require('./reminders');
+const { ART, artFor } = require('./art');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -73,8 +74,12 @@ function stampDots(total, stamps) {
   return out;
 }
 
-function cardFace(shop, card) {
-  return `<div class="card" id="card" style="--card:${esc(shop.color)};--on:${textColor(shop.color)};--cols:${columns(shop.stamps_required)}">
+const artSvg = (kind, cls = '') => `<svg class="card-art${cls}" viewBox="0 0 24 24" aria-hidden="true">${artFor(kind)}</svg>`;
+
+// "every" draws all the artwork, so the home page can switch between kinds as you pick.
+function cardFace(shop, card, { every = false } = {}) {
+  return `<div class="card" id="card" data-kind="${esc(shop.kind || 'other')}" style="--card:${esc(shop.color)};--on:${textColor(shop.color)};--cols:${columns(shop.stamps_required)}">
+  ${every ? Object.keys(ART).map((kind) => artSvg(kind, ` art-${kind}`)).join('') : artSvg(shop.kind)}
   <div class="card-row">
     <span class="card-name" id="card-name">${esc(shop.name)}</span>
     <span class="card-count" id="count">${card.stamps}/${shop.stamps_required}</span>
@@ -107,7 +112,7 @@ const DEMO_QR = demoQr();
 const DEMO_SHOP = { name: 'Fade Room', reward: 'Free cut', color: '#0b0b0c', stamps_required: 5 };
 
 function demoCard(id, stamps) {
-  return `<div class="card" style="--card:${DEMO_SHOP.color};--on:#ffffff;--cols:5">
+  return `<div class="card" style="--card:${DEMO_SHOP.color};--on:#ffffff;--cols:5">${artSvg('barber')}
   <div class="card-row"><span class="card-name">${DEMO_SHOP.name}</span><span class="card-count" data-count>${stamps}/5</span></div>
   <div class="dots" data-dots>${stampDots(5, stamps)}</div>
   <div class="card-row card-foot">
@@ -159,11 +164,12 @@ const DEMO = `
   </section>
 `;
 
-function home({ error, values = {}, needsCode, google = false, price = '', signedIn = false, ownerEmail = '' }) {
+function home({ error, values = {}, needsCode, google = false, price = '', trialDays = 0, signedIn = false, ownerEmail = '' }) {
+  const kind = Object.hasOwn(KINDS, values.kind) ? values.kind : 'barber';
   const color = COLORS.some(([hex]) => hex === values.color) ? values.color : COLORS[0][0];
   const stamps = Number(values.stamps) >= 3 && Number(values.stamps) <= 12 ? Number(values.stamps) : 8;
   const sample = {
-    shop: { name: values.name || 'Your business', reward: values.reward ?? 'Free visit', color, stamps_required: stamps },
+    shop: { name: values.name || 'Your business', reward: values.reward ?? KINDS[kind].reward, color, stamps_required: stamps, kind },
     card: { name: 'Alex', stamps: 3 },
   };
   return layout('Stampcard: loyalty cards for Apple Wallet', `
@@ -176,16 +182,15 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
     </div>
 
     <div class="hero-card">
-      <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card)}</div>
+      <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card, { every: true })}</div>
+      <details class="tweak"${error ? ' open' : ''}>
+      <summary>Change reward, visits or colour</summary>
       <div class="opts">
         <label>Reward
-          <input name="reward" required maxlength="40" value="${esc(values.reward ?? 'Free visit')}">
+          <input name="reward" required maxlength="40" value="${esc(values.reward ?? KINDS[kind].reward)}">
         </label>
         <label>Visits
           <input name="stamps" type="number" inputmode="numeric" min="3" max="12" required value="${stamps}">
-        </label>
-        <label class="wide">Business type
-          <select name="kind">${kindOptions(values.kind || 'barber')}</select>
         </label>
         <div class="label" role="radiogroup" aria-label="Card colour">Colour
           <div class="swatches">${COLORS.map(([hex, name]) => `
@@ -193,6 +198,7 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
           </div>
         </div>
       </div>
+      </details>
     </div>
 
     <div class="hero-go">
@@ -201,6 +207,9 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
       <label>Business name
         <input name="name" required maxlength="40" autocomplete="organization" placeholder="Fade Room" value="${esc(values.name)}">
       </label>
+      <div class="chips" role="radiogroup" aria-label="Business type">${Object.entries(KINDS).map(([key, k]) => `
+        <label><input type="radio" name="kind" value="${key}" data-reward="${esc(k.reward)}"${key === kind ? ' checked' : ''}><span>${k.label}</span></label>`).join('')}
+      </div>
       ${google ? '' : `<label>Staff PIN, 4 to 8 digits
         <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password">
       </label>`}
@@ -208,7 +217,8 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
         <input name="code" required autocomplete="off">
       </label>` : ''}
       ${google && !signedIn ? `<button type="submit" class="google">${GOOGLE_G}Continue with Google</button>` : '<button type="submit">Create card</button>'}
-      ${price ? `<p class="hint price">${esc(price)}. Cancel any time.</p>` : ''}
+      ${price ? `<p class="hint price">Free for ${trialDays} days, no card needed. Then ${esc(price)}.</p>` : ''}
+      <button type="submit" class="linklike trydemo" formaction="/demo" formnovalidate>Or try a demo card first</button>
       <p class="hint agree">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
     </div>
   </form>
@@ -247,10 +257,10 @@ function join({ shop, error, values = {} }) {
 ${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.`, bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}` });
 }
 
-function card({ shop, card: c, qrSvg, walletEnabled }) {
+function card({ shop, card: c, qrSvg, walletEnabled, demo = false }) {
   return layout(`${shop.name} loyalty card`, `
 <main class="page cardpage">
-  <p class="hi">Hi ${esc(c.name)}</p>
+  ${demo ? `<section class="demobar"><div><strong>This is a demo card</strong><span>Your clients get one like it. Tap to stamp it.</span></div><button type="button" id="demo-stamp">Stamp it</button></section>` : `<p class="hi">Hi ${esc(c.name)}</p>`}
   ${cardFace(shop, c)}
   <section class="panel progress">
     <div class="progress-top"><strong class="status" id="status" aria-live="polite">${esc(statusText(shop, c))}</strong><span id="count2">${c.stamps} of ${shop.stamps_required}</span></div>
@@ -262,11 +272,12 @@ function card({ shop, card: c, qrSvg, walletEnabled }) {
     <div class="qr">${qrSvg}</div>
     <div><h2>Show this to get a stamp</h2><p class="hint">Staff scan it when you visit.</p></div>
   </section>
+  ${demo ? '<a class="btn stack" href="/#create">Create my own card</a>' : ''}
   <div class="cheer" id="cheer" role="status" hidden><div class="cheer-box"><div class="seal"></div><strong id="cheer-title"></strong><span id="cheer-sub"></span></div></div>
 </main>
 ${foot}`, {
     bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}`,
-    scripts: `<script src="/card.js?v=${V}" data-card="${esc(JSON.stringify({ id: c.id }))}"></script>`,
+    scripts: `<script src="/card.js?v=${V}" data-card="${esc(JSON.stringify({ id: c.id, demo }))}"></script>`,
   });
 }
 
@@ -287,10 +298,11 @@ function staffLogin({ shop, error, google = false, hasPin = true }) {
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, trial = null, remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
 <main class="page staffpage" id="staff" data-tab="scan">
+  ${trial ? `<form method="post" action="/s/${esc(shop.slug)}/billing/checkout" class="trialbar"><span>Free trial: ${trial.days} ${trial.days === 1 ? 'day' : 'days'} left</span><button type="submit" class="linklike">Switch on · ${esc(trial.price)}</button></form>` : ''}
   <div data-pane="scan">
   <div class="viewfinder">
     <video id="video" playsinline muted></video>
@@ -412,12 +424,12 @@ ${foot}`);
 ${foot}`);
 }
 
-function paywall({ shop, owner, price, lapsed = false, error = '' }) {
+function paywall({ shop, owner, price, lapsed = false, trialDays = 30, error = '' }) {
   return layout(`Switch on ${shop.name}`, `
 <header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signOut}</header>
 <main class="page">
-  <h1>${lapsed ? 'Your subscription ended' : 'Your card is ready'}</h1>
-  <p class="lead">${lapsed ? 'Your clients and stamps are saved.' : `${esc(shop.name)} is set up.`}</p>
+  <h1>${lapsed ? 'Your subscription ended' : 'Your free trial is over'}</h1>
+  <p class="lead">Your clients and stamps are saved.</p>
   <div class="paycard">${cardFace(shop, { name: 'Your client', stamps: 2 })}</div>
   ${errorBox(error)}
   <form method="post" action="/s/${esc(shop.slug)}/billing/checkout" class="stack">

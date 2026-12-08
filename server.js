@@ -9,6 +9,9 @@ const stripe = require('./src/stripe');
 const reminders = require('./src/reminders');
 const views = require('./src/views');
 
+const TRIAL_DAYS = 30;
+const DEMO_SLUG = '_demo';
+
 function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange, stripeApi = stripe, pushUpdate = wallet.pushUpdate } = {}) {
   const db = openDb(dbFile);
   const walletCfg = wallet.loadConfig(env);
@@ -169,7 +172,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   const canManage = (req, shop) => !!actor(req, shop);
 
   // With billing on, a shop works only while its subscription is paid.
-  const paid = (shop) => !billingCfg || stripe.PAID.has(shop.sub_status);
+  // Every new shop also gets a free month first, with no card asked for.
+  const subscribed = (shop) => stripe.PAID.has(shop.sub_status);
+  const trialLeft = (shop, now = Date.now()) => Math.ceil((shop.created_at + TRIAL_DAYS * reminders.DAY - now) / reminders.DAY);
+  const paid = (shop) => !billingCfg || shop.slug === DEMO_SLUG || subscribed(shop) || trialLeft(shop) > 0;
 
   function requireStaff(req, res, next) {
     req.actor = actor(req, req.shop);
@@ -193,7 +199,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   const homeOptions = (req) => {
     const owner = currentOwner(req);
-    return { needsCode: !!signupCode, google: !!googleCfg, price: billingCfg ? stripe.PRICE_TEXT : '', signedIn: !!owner, ownerEmail: owner ? owner.email || owner.name : '' };
+    return { needsCode: !!signupCode, google: !!googleCfg, price: billingCfg ? stripe.PRICE_TEXT : '', trialDays: TRIAL_DAYS, signedIn: !!owner, ownerEmail: owner ? owner.email || owner.name : '' };
   };
 
   function throttleForms(req, res, next) {
@@ -304,14 +310,15 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // ---- Client: join and card ----
 
+  const notDemo = (req, res, next) => (req.shop.slug === DEMO_SLUG ? res.status(404).send(views.message('Shop not found', 'That link does not match any shop.')) : next());
   function requireOpen(req, res, next) {
     if (!paid(req.shop)) return res.status(402).send(views.message('Not open yet', `${req.shop.name} is not taking new cards yet.`));
     next();
   }
 
-  app.get('/j/:slug', loadShop, requireOpen, (req, res) => res.send(views.join({ shop: req.shop })));
+  app.get('/j/:slug', loadShop, notDemo, requireOpen, (req, res) => res.send(views.join({ shop: req.shop })));
 
-  app.post('/j/:slug', loadShop, requireOpen, throttleForms, (req, res) => {
+  app.post('/j/:slug', loadShop, notDemo, requireOpen, throttleForms, (req, res) => {
     const name = clip(req.body?.name, 40);
     // Accept digits typed in any script (for example Arabic-Indic), then keep digits only.
     const phone = String(req.body?.phone || '').normalize('NFKD').replace(/\p{Nd}/gu, (d) => String(digitValue(d))).replace(/\D/g, '');
@@ -356,7 +363,48 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       card: req.card,
       qrSvg: await qrSvg(`${baseUrl(req)}/c/${req.card.id}`),
       walletEnabled: !!walletCfg,
+      demo: req.shop.slug === DEMO_SLUG,
     }));
+  });
+
+  // ---- Demo: a card anyone can try before signing up ----
+
+  const demoShop = () => {
+    let shop = q.shopBySlug.get(DEMO_SLUG);
+    if (!shop) {
+      q.insertShop.run(auth.randomId(8), DEMO_SLUG, 'Fade Room', 'Free cut', 5, '#0b0b0c', '', Date.now(), null, 'barber');
+      shop = q.shopBySlug.get(DEMO_SLUG);
+      q.setReminders.run('barber', 0, '', shop.id);
+    }
+    return shop;
+  };
+
+  app.post('/demo', throttleForms, (req, res) => {
+    const shop = demoShop();
+    const now = Date.now();
+    // Old demo cards are cleared out as new ones are made.
+    db.prepare('DELETE FROM events WHERE card_id IN (SELECT id FROM cards WHERE shop_id = ? AND created_at < ?)').run(shop.id, now - 7 * reminders.DAY);
+    db.prepare('DELETE FROM devices WHERE serial IN (SELECT id FROM cards WHERE shop_id = ? AND created_at < ?)').run(shop.id, now - 7 * reminders.DAY);
+    db.prepare('DELETE FROM cards WHERE shop_id = ? AND created_at < ?').run(shop.id, now - 7 * reminders.DAY);
+    const card = { id: auth.randomId(16) };
+    q.insertCard.run(card.id, shop.id, 'You', `demo${auth.randomId(8)}`, auth.randomId(24), now, now);
+    res.redirect(303, `/c/${card.id}`);
+  });
+
+  // The demo card stamps itself, so a visitor sees what their clients would see.
+  const demoLimit = auth.limiter(40, 60 * 1000);
+  app.post('/api/demo/:id/stamp', loadCard, (req, res) => {
+    if (req.shop.slug !== DEMO_SLUG) return res.status(404).json({ error: 'Not a demo card.' });
+    if (demoLimit.blocked(req.ip)) return res.status(429).json({ error: 'Slow down.' });
+    demoLimit.hit(req.ip);
+    const card = req.card;
+    const change = actions.stamp(req.shop, card) || actions.redeem(req.shop, card);
+    const now = Date.now();
+    q.setCard.run(change.stamps, change.visits, change.rewards, now, card.id);
+    q.setVisit.run(now, card.id);
+    Object.assign(card, change, { updated_at: now, last_visit_at: now });
+    pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
+    res.json(publicCard(req.shop, card));
   });
 
   app.get('/api/cards/:id', loadCard, (req, res) => {
@@ -388,7 +436,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (!who) return res.send(views.staffLogin(loginOptions(req.shop)));
     if (!paid(req.shop)) {
       if (who.by !== 'owner') return res.status(402).send(views.message('Not switched on', 'Ask the owner to switch this shop on.'));
-      return res.send(views.paywall({ shop: req.shop, owner: currentOwner(req), price: stripe.PRICE_TEXT, lapsed: !!req.shop.stripe_sub, error: req.query.pay === 'failed' ? 'The payment page could not be opened. Try again.' : '' }));
+      return res.send(views.paywall({ shop: req.shop, owner: currentOwner(req), price: stripe.PRICE_TEXT, lapsed: !!req.shop.stripe_sub, trialDays: TRIAL_DAYS, error: req.query.pay === 'failed' ? 'The payment page could not be opened. Try again.' : '' }));
     }
     const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
     const owner = who.by === 'owner' ? currentOwner(req) : null;
@@ -404,6 +452,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       walletEnabled: !!walletCfg,
       owner,
       billing: !!billingCfg && !!owner && !!req.shop.stripe_customer,
+      trial: billingCfg && owner && !subscribed(req.shop) ? { days: trialLeft(req.shop), price: stripe.PRICE_TEXT } : null,
       remind: { days: reminders.daysFor(req.shop), sample: reminders.kindOf(req.shop).lines[0] },
       shopCount: owner ? q.shopsByOwner.all(owner.id).length : 0,
       hasPin: !!req.shop.pin_hash,
@@ -422,7 +471,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   app.post('/s/:slug/billing/checkout', loadShop, requireOwner, throttleForms, async (req, res) => {
     if (!billingCfg) return billingOff(res);
     const home = `${baseUrl(req)}/s/${req.shop.slug}`;
-    if (paid(req.shop)) return res.redirect(303, home);
+    if (subscribed(req.shop)) return res.redirect(303, home);
     try {
       const session = await stripeApi.createCheckout(billingCfg, {
         shop: req.shop,
