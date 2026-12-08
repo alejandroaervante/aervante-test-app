@@ -58,6 +58,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   // Everything below is a page or API answer that may hold private data.
   app.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'inter', 'files'), { maxAge: '30d', immutable: true }));
+  app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'bricolage-grotesque', 'files'), { maxAge: '30d', immutable: true }));
 
   const q = {
     shopBySlug: db.prepare('SELECT * FROM shops WHERE slug = ?'),
@@ -131,6 +132,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     rewards: card.rewards,
     full: card.stamps >= shop.stamps_required,
     status: wallet.statusText(shop, card),
+    reward: shop.reward,
+    lastVisit: card.last_visit_at || null,
   });
 
   function loadShop(req, res, next) {

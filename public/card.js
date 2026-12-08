@@ -5,22 +5,72 @@
   if (wallet && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) wallet.hidden = false;
 
   var dots = document.getElementById('dots').children;
-  var shown = null;
+  var shown = null, rewards = null;
+  var cheer = document.getElementById('cheer');
+  var cheerTimer;
+
+  function ago(ms) {
+    if (!ms) return '';
+    var mins = Math.round((Date.now() - ms) / 60000);
+    if (mins < 2) return 'Stamped just now';
+    if (mins < 60) return 'Stamped ' + mins + ' min ago';
+    var days = Math.floor((Date.now() - ms) / 86400000);
+    if (days < 1) return 'Stamped today';
+    return days === 1 ? 'Last visit yesterday' : 'Last visit ' + days + ' days ago';
+  }
+
+  // A full-screen moment when the shop stamps the card, so the client sees it land.
+  function celebrate(kind, title, sub) {
+    cheer.querySelector('.seal').className = 'seal' + (kind === 'gift' ? ' gift' : '');
+    document.getElementById('cheer-title').textContent = title;
+    document.getElementById('cheer-sub').textContent = sub;
+    cheer.hidden = false;
+    clearTimeout(cheerTimer);
+    cheerTimer = setTimeout(function () { cheer.hidden = true; }, kind === 'gift' ? 5000 : 3200);
+    if (navigator.vibrate) navigator.vibrate(60);
+    if (kind === 'gift' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) confetti();
+  }
+  cheer.addEventListener('click', function () { cheer.hidden = true; });
+
+  function confetti() {
+    var colors = ['#ff5b24', '#ffb703', '#12805c', '#3a86ff', '#ff5d8f'];
+    for (var i = 0; i < 40; i++) {
+      var bit = document.createElement('i');
+      bit.className = 'confetti';
+      bit.style.left = Math.random() * 100 + 'vw';
+      bit.style.background = colors[i % colors.length];
+      bit.style.setProperty('--dx', (Math.random() * 160 - 80) + 'px');
+      bit.style.setProperty('--rot', (Math.random() * 900 - 450) + 'deg');
+      bit.style.animationDuration = 1.6 + Math.random() * 1.6 + 's';
+      bit.style.animationDelay = Math.random() * 0.4 + 's';
+      document.body.appendChild(bit);
+      setTimeout(function (b) { b.remove(); }, 4000, bit);
+    }
+  }
 
   function render(card) {
     document.getElementById('count').textContent = card.stamps + '/' + card.required;
+    document.getElementById('count2').textContent = card.stamps + ' of ' + card.required;
     document.getElementById('status').textContent = card.status;
+    document.getElementById('bar').style.width = Math.min(100, Math.round(card.stamps / card.required * 100)) + '%';
+    document.getElementById('last').textContent = ago(card.lastVisit);
     for (var i = 0; i < dots.length; i++) {
       var on = i < card.stamps;
       if (on && shown !== null && i >= shown) pop(dots[i]);
       dots[i].classList.toggle('on', on);
     }
+    if (shown !== null) {
+      if (card.rewards > rewards) celebrate('gift', 'Reward claimed', 'Enjoy. Your card starts again.');
+      else if (card.stamps > shown && card.full) celebrate('gift', 'Reward unlocked', card.reward + '. Show this card to claim it.');
+      else if (card.stamps > shown) celebrate('ok', 'Stamp added', card.stamps + ' of ' + card.required + '. ' + card.status + '.');
+    }
     shown = card.stamps;
+    rewards = card.rewards;
   }
 
   function pop(el) {
     el.classList.add('pop');
-    setTimeout(function () { el.classList.remove('pop'); }, 400);
+    setTimeout(function () { el.classList.remove('pop'); }, 600);
   }
 
   function refresh() {
@@ -32,6 +82,6 @@
   }
 
   refresh();
-  setInterval(refresh, 4000);
+  setInterval(refresh, 2500);
   document.addEventListener('visibilitychange', refresh);
 })();

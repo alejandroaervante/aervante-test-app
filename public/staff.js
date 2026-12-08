@@ -55,30 +55,74 @@
       show(action, data);
       loadClients();
     }).catch(function (err) {
-      result.hidden = false;
-      result.replaceChildren(el('p', err.message, 'warn'));
+      if (err.message === 'Signed out') return;
+      sheet([el('div', null, 'seal warn'), el('p', "Couldn't do that", 'sheet-note'), el('p', err.message, 'sheet-who'), doneRow([])]);
     }).then(function () { busy = false; });
+  }
+
+  // ---- Result sheet: slides up after every scan or tap, and says exactly what happened ----
+
+  var closeTimer;
+  function closeSheet() { clearTimeout(closeTimer); result.hidden = true; result.replaceChildren(); }
+  result.addEventListener('click', function (e) { if (e.target === result) closeSheet(); });
+
+  function sheet(children, autoClose) {
+    var box = el('div', null, 'sheet-card');
+    box.append.apply(box, children);
+    result.replaceChildren(box);
+    result.hidden = false;
+    clearTimeout(closeTimer);
+    if (autoClose) closeTimer = setTimeout(closeSheet, autoClose);
+  }
+
+  function doneRow(extra) {
+    var actions = el('div', null, 'actions');
+    var row = el('div', null, extra.length ? 'row' : '');
+    extra.forEach(function (b) { row.append(b); });
+    row.append(button('Done', extra.length ? '' : 'secondary', closeSheet));
+    actions.append(row);
+    return actions;
+  }
+
+  // The client's card as it looks now, with the newest stamp landing.
+  function miniCard(card, fresh) {
+    var face = el('div', null, 'card');
+    face.style.setProperty('--card', shop.color);
+    face.style.setProperty('--on', shop.on);
+    face.style.setProperty('--cols', card.required <= 6 ? card.required : Math.ceil(card.required / 2));
+    var top = el('div', null, 'card-row');
+    top.append(el('span', card.name, 'card-name'), el('span', card.stamps + '/' + card.required, 'card-count'));
+    var dots = el('div', null, 'dots');
+    for (var i = 0; i < card.required; i++) {
+      dots.append(el('span', null, 'dot' + (i < card.stamps ? ' on' : '') + (fresh && i === card.stamps - 1 ? ' pop' : '')));
+    }
+    face.append(top, dots);
+    return face;
   }
 
   function show(action, data) {
     var card = data.card;
-    var note;
-    if (action === 'stamp' && data.changed) note = el('p', 'Stamp added', 'ok');
-    else if (action === 'stamp') note = el('p', 'Card is full. Redeem first.', 'warn');
-    else if (action === 'redeem' && data.changed) note = el('p', 'Reward redeemed', 'ok');
-    else if (action === 'unstamp' && data.changed) note = el('p', 'Last stamp removed', 'warn');
-    else note = el('p', 'Nothing to change', 'warn');
+    var stamped = action === 'stamp' && data.changed;
+    var note, seal = 'seal';
+    if (stamped && card.full) { note = 'Card complete'; seal = 'seal gift'; }
+    else if (stamped) note = 'Stamp added';
+    else if (action === 'stamp') { note = 'Card is full'; seal = 'seal warn'; }
+    else if (action === 'redeem' && data.changed) { note = 'Reward redeemed'; seal = 'seal gift'; }
+    else if (action === 'unstamp' && data.changed) { note = 'Stamp removed'; seal = 'seal warn'; }
+    else { note = 'Nothing to change'; seal = 'seal warn'; }
+
+    var status = card.status;
+    if (action === 'redeem' && data.changed) status = card.name + ' gets: ' + shop.reward + '. Card starts again.';
+    else if (action === 'stamp' && !data.changed) status = 'Redeem the reward first.';
 
     var actions = el('div', null, 'actions');
-    if (card.full) {
-      actions.append(button('Redeem reward', '', function () { act('redeem', card.id); }));
-    }
-    if (action === 'stamp' && data.changed) {
-      actions.append(button('Undo stamp', 'secondary', function () { act('unstamp', card.id); }));
-    }
-    result.hidden = false;
-    result.replaceChildren(el('h3', card.name), el('div', card.stamps + ' / ' + card.required, 'big'), note, el('p', card.status, 'hint'), actions);
-    if (navigator.vibrate) navigator.vibrate(60);
+    if (card.full) actions.append(button('Redeem reward', '', function () { act('redeem', card.id); }));
+    var extra = [];
+    if (stamped) extra.push(button('Undo', 'secondary', function () { act('unstamp', card.id); }));
+    actions.append(doneRow(extra).firstChild);
+
+    sheet([el('div', null, seal), el('p', note, 'sheet-note'), miniCard(card, stamped), el('p', status, 'sheet-status'), actions], stamped && !card.full ? 6000 : 0);
+    if (navigator.vibrate) navigator.vibrate(stamped && card.full ? [60, 60, 120] : 60);
   }
 
   // ---- Camera ----
@@ -205,6 +249,12 @@
           var li = el('li');
           var info = el('span', c.name);
           info.append(el('small', c.stamps + '/' + shop.required + ' · ' + c.phone));
+          var mini = el('span', null, 'mini');
+          var fill = el('i');
+          fill.style.width = Math.min(100, Math.round(c.stamps / shop.required * 100)) + '%';
+          mini.append(fill);
+          info.append(mini);
+          li.append(el('span', (c.name || '?').trim().charAt(0).toUpperCase(), 'avatar'));
           var full = c.stamps >= shop.required;
           var go = button(full ? 'Redeem' : '+1 stamp', full ? '' : 'secondary', function () { act(full ? 'redeem' : 'stamp', c.id); });
           go.setAttribute('aria-label', (full ? 'Redeem reward for ' : 'Add a stamp for ') + c.name);
@@ -212,11 +262,31 @@
           var send = el('a', 'Text card', 'linklike');
           send.href = smsHref(c.phone, c.name + ", here's your " + shop.name + ' loyalty card: ' + location.origin + '/c/' + c.id);
           send.setAttribute('aria-label', 'Text ' + c.name + ' their card');
-          li.append(info, send, go);
+          info.append(send);
+          li.append(info, go);
           return li;
         }));
       }).catch(function () {});
   }
+
+  // ---- Tabs ----
+
+  var page = document.getElementById('staff');
+  var tabs = document.getElementById('tabs');
+  function go(tab) {
+    if (!tabs.querySelector('[data-go="' + tab + '"]')) tab = 'scan';
+    page.dataset.tab = tab;
+    Array.prototype.forEach.call(tabs.children, function (b) { b.classList.toggle('on', b.dataset.go === tab); });
+    if (tab !== 'scan') stopScanning();
+  }
+  page.classList.add('js');
+  tabs.hidden = false;
+  tabs.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (b) { go(b.dataset.go); window.scrollTo(0, 0); }
+  });
+  // Saving a setting comes back to "#reminders" or "#team": stay on Settings.
+  go(/^#(reminders|team)$/.test(location.hash) ? 'settings' : 'scan');
 
   var timer;
   search.addEventListener('input', function () {

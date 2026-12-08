@@ -23,14 +23,14 @@ const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect wid
 
 const json = (data) => JSON.stringify(data).replace(/</g, '\\u003c');
 
-function layout(title, body, { scripts = '', bodyClass = '', preview = '' } = {}) {
+function layout(title, body, { scripts = '', bodyClass = '', bodyStyle = '', preview = '' } = {}) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#fbfbfa">
+<meta name="theme-color" content="#f5f2ec">
 <title>${esc(title)}</title>
 <meta property="og:title" content="${esc(title)}">${preview ? `
 <meta property="og:description" content="${esc(preview)}">
@@ -38,9 +38,10 @@ function layout(title, body, { scripts = '', bodyClass = '', preview = '' } = {}
 <link rel="icon" href="${ICON}">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css?v=${V}">
 </head>
-<body class="${bodyClass}">
+<body class="${bodyClass}"${bodyStyle ? ` style="${esc(bodyStyle)}"` : ''}>
 ${body}
 ${scripts}
 </body>
@@ -49,6 +50,15 @@ ${scripts}
 
 const GOOGLE_G = '<svg class="g" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>';
 const signOut = '<form method="post" action="/logout" class="inline"><button type="submit" class="linklike">Sign out</button></form>';
+
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  wallet: svg('<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>'),
+  bell: svg('<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+  scan: svg('<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/>'),
+  people: svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3 3-4.6 6-4.6s5.400 1.600 6 4.600"/><path d="M16 5.200a3 3 0 0 1 0 5.600M18 14.800c1.600.600 2.700 2 3 4.200"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>'),
+};
 
 const kindOptions = (chosen) => Object.entries(KINDS).map(([key, k]) => `<option value="${key}"${key === chosen ? ' selected' : ''}>${k.label}</option>`).join('');
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
@@ -161,7 +171,8 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
 <main class="home">
   <form class="hero" id="create" method="post" action="/shops">
     <div class="hero-copy">
-      <h1>The loyalty card that lives in Apple&nbsp;Wallet.</h1>
+      <p class="pill"><i></i>No app to download</p>
+      <h1>The loyalty card that lives in <em>Apple&nbsp;Wallet.</em></h1>
       <p class="lead">Clients keep your card on their phone. You stamp it with your camera.</p>
     </div>
 
@@ -202,17 +213,27 @@ function home({ error, values = {}, needsCode, google = false, price = '', signe
       <p class="hint agree">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
     </div>
   </form>
+  <ul class="perks">
+    <li><span class="ico">${ICONS.wallet}</span><h3>In their Wallet</h3><p>Your card sits next to their bank cards.</p></li>
+    <li><span class="ico">${ICONS.bell}</span><h3>Brings them back</h3><p>&ldquo;Time to bring that fade back.&rdquo; Sent for you.</p></li>
+    <li><span class="ico">${ICONS.scan}</span><h3>Scan to stamp</h3><p>Your phone camera does the punching.</p></li>
+  </ul>
 ${DEMO}
+  <section class="cta">
+    <h2>Get your card live today.</h2>
+    <a class="btn" href="#create">Create my card</a>
+  </section>
 </main>
 ${foot}`, { scripts: `<script src="/home.js?v=${V}"></script>` });
 }
 
 function join({ shop, error, values = {} }) {
   return layout(`${shop.name} loyalty card`, `
-<main class="page">
+<main class="page joinpage">
+  ${cardFace(shop, { name: 'You', stamps: 0 })}
   <h1>${esc(shop.name)}</h1>
   <p class="lead">${esc(shop.reward)} after ${shop.stamps_required} visits.</p>
-  <form method="post" action="/j/${esc(shop.slug)}" class="stack">
+  <form method="post" action="/j/${esc(shop.slug)}" class="stack panel">
     <label>First name
       <input name="name" required maxlength="40" autocomplete="given-name" value="${esc(values.name)}">
     </label>
@@ -224,19 +245,28 @@ function join({ shop, error, values = {} }) {
   </form>
   ${errorBox(error)}
 </main>
-${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.` });
+${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.`, bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}` });
 }
 
 function card({ shop, card: c, qrSvg, walletEnabled }) {
   return layout(`${shop.name} loyalty card`, `
-<main class="page">
+<main class="page cardpage">
+  <p class="hi">Hi ${esc(c.name)}</p>
   ${cardFace(shop, c)}
-  <p class="status" id="status" aria-live="polite">${esc(statusText(shop, c))}</p>
+  <section class="panel progress">
+    <div class="progress-top"><strong class="status" id="status" aria-live="polite">${esc(statusText(shop, c))}</strong><span id="count2">${c.stamps} of ${shop.stamps_required}</span></div>
+    <div class="bar"><i id="bar" style="width:${Math.min(100, Math.round((c.stamps / shop.stamps_required) * 100))}%"></i></div>
+    <p class="hint progress-foot"><span>Reward: ${esc(shop.reward)}</span><span id="last"></span></p>
+  </section>
   ${walletEnabled ? `<a class="wallet-badge" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden><img src="/add-to-apple-wallet.svg" alt="Add to Apple Wallet" width="178" height="55"></a>` : ''}
-  <div class="qr">${qrSvg}</div>
-  <p class="hint center">Show this to get a stamp.</p>
+  <section class="panel showqr">
+    <div class="qr">${qrSvg}</div>
+    <div><h2>Show this to get a stamp</h2><p class="hint">Staff scan it when you visit.</p></div>
+  </section>
+  <div class="cheer" id="cheer" role="status" hidden><div class="cheer-box"><div class="seal"></div><strong id="cheer-title"></strong><span id="cheer-sub"></span></div></div>
 </main>
 ${foot}`, {
+    bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}`,
     scripts: `<script src="/card.js?v=${V}" data-card="${esc(JSON.stringify({ id: c.id }))}"></script>`,
   });
 }
@@ -261,7 +291,15 @@ ${foot}`);
 function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
-<main class="page" style="padding-top:8px">
+<main class="page staffpage" id="staff" data-tab="scan">
+  <div data-pane="scan">
+  <div class="viewfinder">
+    <video id="video" playsinline muted></video>
+    <button type="button" id="start">Scan a card</button>
+    <button type="button" id="stop" class="stop" hidden>Stop</button>
+  </div>
+  <p class="hint center" id="scan-hint"></p>
+
   <div class="figures">
     <span><b id="stat-members">${stats.members}</b>Members</span>
     <span><b id="stat-visits">${stats.visits}</b>Visits</span>
@@ -281,21 +319,16 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
     </details>
   </section>
 
-  <div class="viewfinder">
-    <video id="video" playsinline muted></video>
-    <button type="button" id="start">Scan a card</button>
-    <button type="button" id="stop" class="stop" hidden>Stop</button>
   </div>
-  <p class="hint center" id="scan-hint"></p>
-  <div id="result" aria-live="polite" hidden></div>
 
-  <section class="section">
+  <section class="section" data-pane="clients">
     <h2>Clients</h2>
     <input id="search" type="search" placeholder="Search by name or number" autocomplete="off" aria-label="Search clients">
     <ul id="clients" class="clients"></ul>
   </section>
 
-  ${owner ? `<section class="section" id="reminders">
+  ${owner ? `<div data-pane="settings">
+  <section class="section" id="reminders">
     <h2>Reminders</h2>
     <p class="hint">Sent to a client's Wallet card after their last visit.</p>
     <form method="post" action="/s/${esc(shop.slug)}/reminders" class="remind">
@@ -334,13 +367,20 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
       <button type="submit" class="linklike">Turn off</button>
     </form>` : ''}
     <p class="hint owner-line">${esc(owner.email || owner.name)} · ${shopCount > 1 ? '<a href="/dashboard">All cards</a> · ' : ''}<a href="/#create">New card</a>${billing ? ` · <form method="post" action="/s/${esc(shop.slug)}/billing/portal" class="inline"><button type="submit" class="linklike billing">Billing</button></form>` : ''}</p>
-  </section>` : ''}
+  </section>
+  </div>` : ''}
   ${actingAs ? `<p class="hint owner-line">Stamping as ${esc(actingAs)}.</p>` : ''}
 
   ${walletEnabled ? '' : '<p class="notice">Apple Wallet is not connected.</p>'}
-</main>`, {
+</main>
+<nav class="tabs" id="tabs" hidden>
+  <button type="button" data-go="scan">${ICONS.scan}<span>Stamp</span></button>
+  <button type="button" data-go="clients">${ICONS.people}<span>Clients</span></button>
+  ${owner ? `<button type="button" data-go="settings">${ICONS.gear}<span>Settings</span></button>` : ''}
+</nav>
+<div class="sheet" id="result" aria-live="polite" hidden></div>`, {
     scripts: `<script src="/vendor/jsQR.js"></script>
-<script src="/staff.js?v=${V}" data-shop="${esc(JSON.stringify({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl }))}"></script>`,
+<script src="/staff.js?v=${V}" data-shop="${esc(JSON.stringify({ slug: shop.slug, required: shop.stamps_required, name: shop.name, reward: shop.reward, joinUrl, color: shop.color, on: textColor(shop.color) }))}"></script>`,
   });
 }
 
