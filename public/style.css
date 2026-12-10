@@ -417,3 +417,5 @@ select {
 .alerts span { font-size: .95rem; }
 .alerts time { align-self: start; font-size: .75rem; opacity: .6; }
 @media (min-width: 860px) { .nudge { grid-template-columns: 1fr 1fr; gap: 72px; } }
+
+.gwallet { margin-top: 22px; background: #1f1f1f; border-color: #1f1f1f; border-radius: 99px; }

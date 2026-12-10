@@ -82,6 +82,7 @@ function openDb(file) {
     db.exec('ALTER TABLE cards ADD COLUMN last_visit_at INTEGER');
     db.exec('UPDATE cards SET last_visit_at = updated_at WHERE visits > 0');
   }
+  if (!cardColumns.includes('gwallet')) db.exec('ALTER TABLE cards ADD COLUMN gwallet INTEGER NOT NULL DEFAULT 0');
   if (!cardColumns.includes('reminded_at')) db.exec('ALTER TABLE cards ADD COLUMN reminded_at INTEGER');
   if (!cardColumns.includes('remind_count')) db.exec('ALTER TABLE cards ADD COLUMN remind_count INTEGER NOT NULL DEFAULT 0');
   if (!cardColumns.includes('reminder')) db.exec("ALTER TABLE cards ADD COLUMN reminder TEXT NOT NULL DEFAULT ''");

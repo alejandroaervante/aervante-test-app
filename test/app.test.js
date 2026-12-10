@@ -436,6 +436,42 @@ test('browser notifications: a stamp and a reminder reach a card that asked for 
   assert.strictEqual(sent[1].body, 'Been a while. Come see us.');
 });
 
+test('Google Wallet: the save link carries a signed card, and stamps update it', async (t) => {
+  const crypto = require('node:crypto');
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const real = require('../src/gwallet');
+  const calls = [];
+  const googleWallet = { ...real, update: async (cfg, shop, card) => { calls.push(['update', card.stamps]); return true; }, message: async (cfg, card, header, body) => { calls.push(['message', body]); } };
+  const env = { GOOGLE_WALLET_ISSUER_ID: '3388', GOOGLE_WALLET_EMAIL: 'w@x.iam.gserviceaccount.com', GOOGLE_WALLET_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }), BASE_URL: 'https://cards.example.com' };
+  const app = createApp({ dbFile: ':memory:', env, googleWallet });
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const { cardId, act } = await setupShop(url);
+
+  assert.match(await (await fetch(`${url}/c/${cardId}`)).text(), /Add to Google Wallet/);
+  await act('stamp');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual(calls, [], 'a card that was never saved is left alone');
+
+  const save = await fetch(`${url}/c/${cardId}/google`, { redirect: 'manual' });
+  const [head, body, sig] = save.headers.get('location').replace('https://pay.google.com/gp/v/save/', '').split('.');
+  assert.ok(crypto.createVerify('RSA-SHA256').update(`${head}.${body}`).verify(publicKey, sig, 'base64url'), 'signed by the service account');
+  const claims = JSON.parse(Buffer.from(body, 'base64url'));
+  assert.strictEqual(claims.typ, 'savetowallet');
+  const object = claims.payload.genericObjects[0];
+  assert.strictEqual(object.id, `3388.card_${cardId}`);
+  assert.strictEqual(object.barcode.value, `https://cards.example.com/c/${cardId}`);
+  const picture = await fetch(`${url}/c/${cardId}/stamps.png`);
+  assert.strictEqual(picture.headers.get('content-type'), 'image/png');
+
+  await act('stamp');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual(calls, [['update', 2]]);
+  app.locals.sendReminders(Date.now() + 40 * 24 * 60 * 60 * 1000);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual(calls.slice(1), [['update', 2], ['message', 'Been a while. Come see us.']]);
+});
+
 test('without a Stripe key every shop is free', async (t) => {
   const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
   t.after(() => server.close());

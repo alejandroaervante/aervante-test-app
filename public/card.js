@@ -2,7 +2,10 @@
 (function () {
   var CARD = JSON.parse(document.currentScript.dataset.card);
   var wallet = document.getElementById('wallet');
-  if (wallet && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) wallet.hidden = false;
+  var apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+  if (wallet && apple) wallet.hidden = false;
+  var gwallet = document.getElementById('gwallet');
+  if (gwallet && !apple) gwallet.hidden = false;
 
   var dots = document.getElementById('dots').children;
   var shown = null, rewards = null;

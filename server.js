@@ -12,7 +12,8 @@ const views = require('./src/views');
 const TRIAL_DAYS = 30;
 const DEMO_SLUG = '_demo';
 
-function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange, stripeApi = stripe, pushUpdate = wallet.pushUpdate, webPush = null } = {}) {
+function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data', 'app.db'), env = process.env, googleExchange = google.exchange, stripeApi = stripe, pushUpdate = wallet.pushUpdate, webPush = null, googleWallet = require('./src/gwallet') } = {}) {
+  const gwCfg = googleWallet.loadConfig(env);
   const db = openDb(dbFile);
   const walletCfg = wallet.loadConfig(env);
   const googleCfg = google.loadConfig(env);
@@ -86,7 +87,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     // Cards with a Wallet pass on a phone that have had a visit and no reminder since.
     remindable: db.prepare(`SELECT c.* FROM cards c
       WHERE c.last_visit_at IS NOT NULL AND (c.reminded_at IS NULL OR c.reminded_at < c.last_visit_at)
-        AND (EXISTS (SELECT 1 FROM devices d WHERE d.serial = c.id) OR EXISTS (SELECT 1 FROM push_subs p WHERE p.card_id = c.id)) LIMIT 2000`),
+        AND (c.gwallet = 1 OR EXISTS (SELECT 1 FROM devices d WHERE d.serial = c.id) OR EXISTS (SELECT 1 FROM push_subs p WHERE p.card_id = c.id)) LIMIT 2000`),
     setPin: db.prepare('UPDATE shops SET pin_hash = ? WHERE id = ?'),
     ownerById: db.prepare('SELECT * FROM owners WHERE id = ?'),
     ownerBySub: db.prepare('SELECT * FROM owners WHERE google_sub = ?'),
@@ -147,6 +148,16 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     reward: shop.reward,
     lastVisit: card.last_visit_at || null,
   });
+
+  // Keeps a card saved in Google Wallet in step. "buzz" also sends it as a notification.
+  function syncGoogle(req, shop, card, buzz = '') {
+    if (!gwCfg || !card.gwallet) return;
+    const base = req ? baseUrl(req) : (env.BASE_URL || '').replace(/\/$/, '');
+    Promise.resolve()
+      .then(() => googleWallet.update(gwCfg, shop, card, base))
+      .then((saved) => (saved && buzz ? googleWallet.message(gwCfg, card, shop.name, buzz) : null))
+      .catch((err) => console.error(err.message));
+  }
 
   // Sends a notification to every browser that asked for them on this card.
   function notify(req, shop, card, body) {
@@ -387,6 +398,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       walletEnabled: !!walletCfg,
       demo: req.shop.slug === DEMO_SLUG,
       pushKey: vapid ? vapid.publicKey : '',
+      googleWallet: !!gwCfg,
     }));
   });
 
@@ -440,6 +452,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     q.setVisit.run(now, card.id);
     Object.assign(card, change, { updated_at: now, last_visit_at: now });
     pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
+    syncGoogle(req, req.shop, card);
     notify(req, req.shop, card, card.stamps === 0 ? 'Reward claimed. Your card starts again.' : `Stamp added. ${wallet.statusText(req.shop, card)}.`);
     res.json(publicCard(req.shop, card));
   });
@@ -457,6 +470,19 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       'Cache-Control': 'no-store',
     }).send(buf);
   }
+
+  // Google Wallet: the pictures it fetches, and the button that saves the card.
+  app.get('/c/:id/stamps.png', loadCard, async (req, res) => {
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' }).send(await wallet.stampsPng(req.shop, req.card.stamps));
+  });
+  app.get('/c/:id/icon.png', loadCard, async (req, res) => {
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }).send(await wallet.iconPng(req.shop));
+  });
+  app.get('/c/:id/google', loadCard, (req, res) => {
+    if (!gwCfg) return res.status(404).send(views.message('Not available', 'Google Wallet is not set up for this card yet.'));
+    db.prepare('UPDATE cards SET gwallet = 1 WHERE id = ?').run(req.card.id);
+    res.redirect(303, googleWallet.saveUrl(gwCfg, req.shop, req.card, baseUrl(req)));
+  });
 
   app.get('/c/:id/pass.pkpass', loadCard, async (req, res) => {
     if (!walletCfg) return res.status(404).send(views.message('Not available', 'Apple Wallet is not set up for this card yet.'));
@@ -579,7 +605,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
 
   // Finds every card that is due and updates its pass, which is what alerts the phone.
   function sendReminders(now = Date.now()) {
-    if (!walletCfg && !vapid) return 0;
+    if (!walletCfg && !vapid && !gwCfg) return 0;
     const shops = new Map();
     let sent = 0;
     for (const card of q.remindable.all()) {
@@ -590,6 +616,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       const text = reminders.nextText(shop, card);
       q.setReminder.run(text, now, now, card.id);
       notify(null, shop, card, text.replace(/\u200b/g, ''));
+      syncGoogle(null, shop, card, text.replace(/\u200b/g, ''));
       pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
       sent++;
     }
@@ -703,6 +730,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       if (req.params.action === 'stamp') q.setVisit.run(now, card.id);
       Object.assign(card, change, { updated_at: now });
       pushUpdate(walletCfg, q.tokensForCard.all(card.id).map((d) => d.push_token), (t) => q.deleteToken.run(t));
+      syncGoogle(req, req.shop, card);
       if (req.params.action === 'stamp') notify(req, req.shop, card, `Stamp added. ${wallet.statusText(req.shop, card)}.`);
       if (req.params.action === 'redeem') notify(req, req.shop, card, 'Reward claimed. Your card starts again.');
     }

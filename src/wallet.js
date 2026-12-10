@@ -175,4 +175,8 @@ function pushUpdate(cfg, tokens, onGone = () => {}) {
   }
 }
 
-module.exports = { loadConfig, buildPass, pushUpdate, textColor, statusText };
+// The stamps and the shop's mark as pictures, for Google Wallet to fetch.
+const stampsPng = (shop, stamps) => png(stripSvg(shop, stamps), 1032);
+const iconPng = (shop) => png(iconSvg(shop), 256);
+
+module.exports = { loadConfig, buildPass, pushUpdate, textColor, statusText, stampsPng, iconPng };

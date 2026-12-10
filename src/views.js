@@ -269,7 +269,7 @@ function join({ shop, error, values = {} }) {
 ${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.`, bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}` });
 }
 
-function card({ shop, card: c, qrSvg, walletEnabled, demo = false, pushKey = '' }) {
+function card({ shop, card: c, qrSvg, walletEnabled, demo = false, pushKey = '', googleWallet = false }) {
   return layout(`${shop.name} loyalty card`, `
 <main class="page cardpage">
   ${demo ? `<section class="demobar"><div><strong>This is a demo card</strong><span>Your clients get one like it. Tap to stamp it.</span></div><button type="button" id="demo-stamp">Stamp it</button></section>` : `<p class="hi">Hi ${esc(c.name)}</p>`}
@@ -280,6 +280,7 @@ function card({ shop, card: c, qrSvg, walletEnabled, demo = false, pushKey = '' 
     <p class="hint progress-foot"><span>Reward: ${esc(shop.reward)}</span><span id="last"></span></p>
   </section>
   ${walletEnabled ? `<a class="wallet-badge" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden><img src="/add-to-apple-wallet.svg" alt="Add to Apple Wallet" width="178" height="55"></a>` : ''}
+  ${googleWallet ? `<a class="btn gwallet" id="gwallet" href="/c/${esc(c.id)}/google" hidden>Add to Google Wallet</a>` : ''}
   ${pushKey ? '<button type="button" class="secondary notify" id="notify" hidden>Turn on notifications</button>' : ''}
   <section class="panel showqr">
     <div class="qr">${qrSvg}</div>
