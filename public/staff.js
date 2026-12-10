@@ -112,6 +112,7 @@
     else { note = 'Nothing to change'; seal = 'seal warn'; }
 
     var status = card.status;
+    if (data.bonus) status = data.bonus + '. ' + status + '.';
     if (action === 'redeem' && data.changed) status = card.name + ' gets: ' + shop.reward + '. Card starts again.';
     else if (action === 'stamp' && !data.changed) status = 'Redeem the reward first.';
 
@@ -286,7 +287,12 @@
     if (b) { go(b.dataset.go); window.scrollTo(0, 0); }
   });
   // Saving a setting comes back to "#reminders" or "#team": stay on Settings.
-  go(/^#(reminders|team)$/.test(location.hash) ? 'settings' : 'scan');
+  go(/^#(reminders|team|grow|blast)$/.test(location.hash) ? 'settings' : 'scan');
+
+  var blast = document.getElementById('blast-form');
+  if (blast) blast.addEventListener('submit', function (e) {
+    if (!window.confirm('Send this to every client now?')) e.preventDefault();
+  });
 
   var timer;
   search.addEventListener('input', function () {

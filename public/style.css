@@ -419,3 +419,18 @@ select {
 @media (min-width: 860px) { .nudge { grid-template-columns: 1fr 1fr; gap: 72px; } }
 
 .gwallet { margin-top: 22px; background: #1f1f1f; border-color: #1f1f1f; border-radius: 99px; }
+
+/* Growth */
+.promo { text-align: center; margin-top: 28px; font-size: .85rem; color: var(--muted); }
+.ask { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 16px; }
+.ask div { flex: 1; min-width: 0; }
+.ask h2 { font-size: 1.05rem; line-height: 1.2; margin-bottom: 4px; }
+.ask .btn, .ask button { width: auto; height: 44px; padding: 0 18px; flex: none; }
+.report { margin: 14px 0 0; padding: 18px 20px; border-radius: 18px; background: var(--ink); color: #fff; }
+.report small { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+.report p { font-family: var(--display); font-size: 1.3rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 6px 0 8px; }
+.report b { color: #ffb38f; font-weight: 700; }
+.report span { font-size: .82rem; opacity: .6; }
+.refer { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.refer div { flex: 1; display: grid; }
+.refer button { width: auto; height: 42px; padding: 0 16px; }

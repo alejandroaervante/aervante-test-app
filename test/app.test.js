@@ -472,6 +472,99 @@ test('Google Wallet: the save link carries a signed card, and stamps update it',
   assert.deepStrictEqual(calls.slice(1), [['update', 2], ['message', 'Been a while. Come see us.']]);
 });
 
+test('growth: review ask, friend bonus, open spots, win-back and the money report', async (t) => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const sent = [];
+  const googleExchange = async (cfg, code) => ({ sub: `sub-${code}`, email: `${code}@example.com`, name: code });
+  const env = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', VAPID_PUBLIC: 'pub', VAPID_PRIVATE: 'priv', BASE_URL: 'https://cards.example.com' };
+  const app = createApp({ dbFile: ':memory:', env, googleExchange, webPush: async (sub, payload) => sent.push(JSON.parse(payload).body) });
+  const db = app.locals.db;
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const cookiesOf = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+  const get = (path, cookies = []) => fetch(`${url}${path}`, { redirect: 'manual', headers: { Cookie: cookies.join('; ') } });
+  const post = (path, cookies = [], data = {}) => fetch(`${url}${path}`, { ...form(data), headers: { ...form(data).headers, Cookie: cookies.join('; ') } });
+  const made = await fetch(`${url}/shops`, form({ name: 'Fade Room', reward: 'Free cut', stamps: 5, color: '#0b0b0c', kind: 'barber' }));
+  const to = new URL(made.headers.get('location'));
+  const back = await get(`/auth/google/callback?code=alice&state=${to.searchParams.get('state')}`, cookiesOf(made));
+  const alice = [cookiesOf(back).find((c) => c.startsWith('owner='))];
+  const join = async (name, phone, friend = '') => (await post('/j/fade-room', [], { name, phone, friend })).headers.get('location').split('/').pop();
+  const stamp = (card) => fetch(`${url}/api/s/fade-room/stamp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: alice.join('; ') }, body: JSON.stringify({ card }) }).then((r) => r.json());
+  const subscribe = (card) => fetch(`${url}/api/cards/${card}/push`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: `https://push.example/${card}`, keys: { p256dh: 'k', auth: 'a' } }) });
+
+  // Review link: only a real https link is kept, and the card carries it.
+  await post('/s/fade-room/grow', alice, { review: 'javascript:alert(1)', price: '40' });
+  const marcus = await join('Marcus', '3055550101');
+  assert.doesNotMatch(await (await get(`/c/${marcus}`)).text(), /Leave a review/);
+  await post('/s/fade-room/grow', alice, { review: 'https://g.page/r/fade/review', price: '40' });
+  const page = await (await get(`/c/${marcus}`)).text();
+  assert.match(page, /href="https:\/\/g\.page\/r\/fade\/review"/);
+  assert.match(page, /Get a card like this for your shop/);
+  assert.match(await (await get('/j/fade-room')).text(), /href="\/\?from=fade-room"/);
+
+  // Bring a friend: both get a bonus stamp on the friend's first visit, once.
+  await stamp(marcus);
+  const dre = await join('Dre', '3055550102', marcus);
+  const first = await stamp(dre);
+  assert.strictEqual(first.card.stamps, 2);
+  assert.match(first.bonus, /Friend bonus/);
+  assert.strictEqual(db.prepare('SELECT stamps FROM cards WHERE id = ?').get(marcus).stamps, 2);
+  assert.strictEqual((await stamp(dre)).card.stamps, 3);
+
+  // Open spots: one message to everyone with notifications on, once a day.
+  await subscribe(marcus);
+  assert.match((await post('/s/fade-room/blast', alice, { text: '' })).headers.get('location'), /sent=1#blast/);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual(sent.splice(0), ['Open spots today. Come through.']);
+  assert.match((await post('/s/fade-room/blast', alice)).headers.get('location'), /sent=wait/);
+
+  // A reminder, then a visit within two weeks, counts as brought back at the owner's price.
+  assert.strictEqual(app.locals.sendReminders(Date.now() + 22 * DAY), 1);
+  db.prepare('UPDATE cards SET reminded_at = ? WHERE id = ?').run(Date.now() - 1000, marcus);
+  db.prepare('UPDATE cards SET last_visit_at = ? WHERE id = ?').run(Date.now() - 22 * DAY, marcus);
+  await stamp(marcus);
+  assert.match(await (await get('/s/fade-room', alice)).text(), /brought back <b>1<\/b> client, about <b>\$40<\/b>/);
+
+  // Win-back: gone two months, they get the offer, and a visit that week carries a bonus stamp.
+  db.prepare('UPDATE cards SET last_visit_at = ?, stamps = 1 WHERE id = ?').run(Date.now() - 61 * DAY, marcus);
+  assert.strictEqual(app.locals.sendWinbacks(), 1);
+  assert.strictEqual(app.locals.sendWinbacks(), 0, 'one offer per absence');
+  const won = await stamp(marcus);
+  assert.strictEqual(won.card.stamps, 3);
+  assert.match(won.bonus, /Welcome-back bonus/);
+});
+
+test('referring a shop: the sender gets a free month when the new shop pays', async (t) => {
+  const realStripe = require('../src/stripe');
+  const googleExchange = async (cfg, code) => ({ sub: `sub-${code}`, email: `${code}@example.com`, name: code });
+  const credits = [];
+  const stripeApi = { ...realStripe, addCredit: async (cfg, customer) => credits.push(customer), getCheckout: async (cfg, id) => ({ client_reference_id: id.slice(3), status: 'complete', subscription: `sub_${id}`, customer: `cus_${id}` }) };
+  const env = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', STRIPE_SECRET_KEY: 'sk_test_x' };
+  const app = createApp({ dbFile: ':memory:', env, googleExchange, stripeApi });
+  const db = app.locals.db;
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const cookiesOf = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+  const get = (path, cookies = []) => fetch(`${url}${path}`, { redirect: 'manual', headers: { Cookie: cookies.join('; ') } });
+  const open = async (name, code, cookies = []) => {
+    const made = await fetch(`${url}/shops`, { ...form({ name, reward: 'Free cut', stamps: 5, color: '#0b0b0c' }), headers: { ...form({}).headers, Cookie: cookies.join('; ') } });
+    const to = new URL(made.headers.get('location'));
+    const back = await get(`/auth/google/callback?code=${code}&state=${to.searchParams.get('state')}`, [...cookies, ...cookiesOf(made)]);
+    return cookiesOf(back).find((c) => c.startsWith('owner='));
+  };
+  await open('Fade Room', 'alice');
+  const visit = await get('/?from=fade-room');
+  const bob = await open('Gloss Nails', 'bob', cookiesOf(visit));
+  const id = (slug) => db.prepare('SELECT * FROM shops WHERE slug = ?').get(slug);
+  assert.strictEqual(id('gloss-nails').referred_by, id('fade-room').id);
+
+  // Fade Room is still on its trial: the free month is added to it.
+  await get(`/s/gloss-nails/billing/done?session_id=cs_${id('gloss-nails').id}`, [bob]);
+  assert.strictEqual(id('fade-room').bonus_days, 30);
+  assert.strictEqual(id('gloss-nails').ref_rewarded, 1);
+  assert.deepStrictEqual(credits, []);
+});
+
 test('without a Stripe key every shop is free', async (t) => {
   const { server, url } = await listen(createApp({ dbFile: ':memory:', env: {} }));
   t.after(() => server.close());

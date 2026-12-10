@@ -57,6 +57,7 @@
     document.getElementById('status').textContent = card.status;
     document.getElementById('bar').style.width = Math.min(100, Math.round(card.stamps / card.required * 100)) + '%';
     document.getElementById('last').textContent = ago(card.lastVisit);
+    showReview(card);
     for (var i = 0; i < dots.length; i++) {
       var on = i < card.stamps;
       if (on && shown !== null && i >= shown) pop(dots[i]);
@@ -121,6 +122,25 @@
       });
     }).catch(function () {});
   }
+
+  // Ask for a review once they have come back at least once, and stop asking after they tap.
+  var review = document.getElementById('review');
+  function showReview(card) {
+    var asked = false;
+    try { asked = localStorage.getItem('reviewed-' + CARD.id) === '1'; } catch (e) {}
+    if (review) review.hidden = asked || card.visits < 2;
+  }
+  if (review) document.getElementById('review-go').addEventListener('click', function () {
+    try { localStorage.setItem('reviewed-' + CARD.id, '1'); } catch (e) {}
+    review.hidden = true;
+  });
+
+  var share = document.getElementById('share');
+  if (share) share.addEventListener('click', function () {
+    var url = location.origin + share.dataset.url;
+    if (navigator.share) { navigator.share({ text: share.dataset.text, url: url }).catch(function () {}); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { share.textContent = 'Link copied'; });
+  });
 
   var demo = document.getElementById('demo-stamp');
   if (demo) demo.addEventListener('click', function () {

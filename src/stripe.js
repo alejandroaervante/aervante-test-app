@@ -53,6 +53,9 @@ const getCheckout = (cfg, id) => call(cfg, 'GET', `/checkout/sessions/${encodeUR
 // Stripe's own page for changing the card on file or cancelling.
 const createPortal = (cfg, { customer, returnUrl }) => call(cfg, 'POST', '/billing_portal/sessions', { customer, return_url: returnUrl });
 
+// Takes one month's price off the customer's next bill.
+const addCredit = (cfg, customer) => call(cfg, 'POST', `/customers/${encodeURIComponent(customer)}/balance_transactions`, { amount: String(-PRICE_CENTS), currency: 'usd', description: 'Free month for referring a shop' });
+
 // Checks that a webhook really came from Stripe and is recent, then returns the event.
 function readWebhook(cfg, raw, header, now = Date.now()) {
   if (!cfg.webhookSecret || !Buffer.isBuffer(raw)) return null;
@@ -66,4 +69,4 @@ function readWebhook(cfg, raw, header, now = Date.now()) {
   try { return JSON.parse(raw.toString('utf8')); } catch { return null; }
 }
 
-module.exports = { loadConfig, createCheckout, getCheckout, createPortal, readWebhook, PAID, PRICE_TEXT };
+module.exports = { loadConfig, createCheckout, getCheckout, createPortal, addCredit, readWebhook, PAID, PRICE_TEXT };

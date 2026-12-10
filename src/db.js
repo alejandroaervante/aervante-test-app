@@ -77,7 +77,17 @@ function openDb(file) {
   if (!shopColumns.includes('kind')) db.exec("ALTER TABLE shops ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
   if (!shopColumns.includes('remind_days')) db.exec('ALTER TABLE shops ADD COLUMN remind_days INTEGER');
   if (!shopColumns.includes('remind_text')) db.exec("ALTER TABLE shops ADD COLUMN remind_text TEXT NOT NULL DEFAULT ''");
+  // Growth: review link, what a visit is worth, extra free days, who referred the shop, last "open spots" message.
+  if (!shopColumns.includes('review_url')) db.exec("ALTER TABLE shops ADD COLUMN review_url TEXT NOT NULL DEFAULT ''");
+  if (!shopColumns.includes('avg_price')) db.exec('ALTER TABLE shops ADD COLUMN avg_price INTEGER');
+  if (!shopColumns.includes('bonus_days')) db.exec('ALTER TABLE shops ADD COLUMN bonus_days INTEGER NOT NULL DEFAULT 0');
+  if (!shopColumns.includes('referred_by')) db.exec('ALTER TABLE shops ADD COLUMN referred_by TEXT');
+  if (!shopColumns.includes('ref_rewarded')) db.exec('ALTER TABLE shops ADD COLUMN ref_rewarded INTEGER NOT NULL DEFAULT 0');
+  if (!shopColumns.includes('last_blast_at')) db.exec('ALTER TABLE shops ADD COLUMN last_blast_at INTEGER');
   const cardColumns = db.prepare('PRAGMA table_info(cards)').all().map((c) => c.name);
+  if (!cardColumns.includes('winback_at')) db.exec('ALTER TABLE cards ADD COLUMN winback_at INTEGER');
+  if (!cardColumns.includes('referred_by')) db.exec('ALTER TABLE cards ADD COLUMN referred_by TEXT');
+  if (!cardColumns.includes('friend_done')) db.exec('ALTER TABLE cards ADD COLUMN friend_done INTEGER NOT NULL DEFAULT 0');
   if (!cardColumns.includes('last_visit_at')) {
     db.exec('ALTER TABLE cards ADD COLUMN last_visit_at INTEGER');
     db.exec('UPDATE cards SET last_visit_at = updated_at WHERE visits > 0');

@@ -63,6 +63,8 @@ const ICONS = {
 
 const kindOptions = (chosen) => Object.entries(KINDS).map(([key, k]) => `<option value="${key}"${key === chosen ? ' selected' : ''}>${k.label}</option>`).join('');
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
+// A quiet line on every client page, so other shop owners can find us. It credits the shop that showed them.
+const promo = (shop) => `<p class="promo"><a href="/?from=${esc(shop.slug)}">Get a card like this for your shop</a></p>`;
 const foot = `<footer class="foot"><a class="mark" href="/">${LOGO}Stampcard</a><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>`;
 
 // Two even rows once a single row would get cramped.
@@ -261,10 +263,12 @@ function join({ shop, error, values = {} }) {
     <label>Mobile number
       <input name="phone" type="tel" required autocomplete="tel" value="${esc(values.phone)}">
     </label>
+    ${values.friend ? `<input type="hidden" name="friend" value="${esc(values.friend)}">` : ''}
     <button type="submit">Get my card</button>
     <p class="hint agree">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
   </form>
   ${errorBox(error)}
+  ${promo(shop)}
 </main>
 ${foot}`, { preview: `${shop.reward} after ${shop.stamps_required} visits. Tap to add your card.`, bodyClass: 'tinted', bodyStyle: `--shop:${shop.color}` });
 }
@@ -286,7 +290,10 @@ function card({ shop, card: c, qrSvg, walletEnabled, demo = false, pushKey = '',
     <div class="qr">${qrSvg}</div>
     <div><h2>Show this to get a stamp</h2><p class="hint">Staff scan it when you visit.</p></div>
   </section>
-  ${demo ? '<a class="btn stack" href="/#create">Create my own card</a>' : ''}
+  ${demo ? '<a class="btn stack" href="/#create">Create my own card</a>' : `
+  ${shop.review_url ? `<section class="panel ask" id="review" hidden><div><h2>Enjoying ${esc(shop.name)}?</h2><p class="hint">A quick review helps a lot.</p></div><a class="btn" id="review-go" href="${esc(shop.review_url)}" target="_blank" rel="noopener noreferrer">Leave a review</a></section>` : ''}
+  <section class="panel ask"><div><h2>Bring a friend</h2><p class="hint">You both get a bonus stamp on their first visit.</p></div><button type="button" class="secondary" id="share" data-url="/j/${esc(shop.slug)}?friend=${esc(c.id)}" data-text="${esc(`Get a ${shop.name} loyalty card. ${shop.reward} after ${shop.stamps_required} visits.`)}">Share</button></section>
+  ${promo(shop)}`}
   <div class="cheer" id="cheer" role="status" hidden><div class="cheer-box"><div class="seal"></div><strong id="cheer-title"></strong><span id="cheer-sub"></span></div></div>
 </main>
 ${foot}`, {
@@ -312,7 +319,7 @@ function staffLogin({ shop, error, google = false, hasPin = true }) {
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, trial = null, remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, trial = null, report = null, referUrl = '', sent = '', remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
 <main class="page staffpage" id="staff" data-tab="scan">
@@ -325,6 +332,9 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
   </div>
   <p class="hint center" id="scan-hint"></p>
 
+  ${report ? `<section class="report"><small>Last 30 days</small>${report.back
+    ? `<p>Stampcard brought back <b>${report.back}</b> ${report.back === 1 ? 'client' : 'clients'}, about <b>$${report.money.toLocaleString('en-US')}</b>.</p>`
+    : '<p>Clients who come back after a reminder show up here.</p>'}<span>${report.visits} ${report.visits === 1 ? 'visit' : 'visits'} stamped · $${report.price} a visit</span></section>` : ''}
   <div class="figures">
     <span><b id="stat-members">${stats.members}</b>Members</span>
     <span><b id="stat-visits">${stats.visits}</b>Visits</span>
@@ -353,6 +363,33 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
   </section>
 
   ${owner ? `<div data-pane="settings">
+  <section class="section" id="blast">
+    <h2>Open spots today?</h2>
+    <p class="hint">Sends one message to every client's phone. Once a day.</p>
+    ${sent === 'wait' ? '<p class="saved">Already sent today. Try again tomorrow.</p>' : sent ? `<p class="saved">Sent to ${esc(sent)} ${sent === '1' ? 'client' : 'clients'}.</p>` : ''}
+    <form method="post" action="/s/${esc(shop.slug)}/blast" class="remind" id="blast-form">
+      <label class="wide">Message
+        <input name="text" maxlength="80" placeholder="Open spots today. Come through.">
+      </label>
+      <button type="submit" class="wide">Send to all clients</button>
+    </form>
+  </section>
+
+  <section class="section" id="grow">
+    <h2>Grow</h2>
+    <form method="post" action="/s/${esc(shop.slug)}/grow" class="remind">
+      <label class="wide">Google review link
+        <input name="review" type="url" maxlength="300" placeholder="https://g.page/r/..." value="${esc(shop.review_url)}">
+      </label>
+      <label class="wide">Average price of a visit, in dollars
+        <input name="price" type="number" inputmode="numeric" min="1" max="99999" placeholder="${report ? report.price : ''}" value="${shop.avg_price ? esc(shop.avg_price) : ''}">
+      </label>
+      <button type="submit" class="secondary wide">Save</button>
+    </form>
+    <p class="hint">Clients are asked for a review after their second visit. The price is used for your money report.</p>
+    <div class="refer"><div><strong>Refer a shop, get a free month</strong><span class="hint">When a shop you send starts paying.</span></div><button type="button" class="secondary copy-member" data-url="${esc(referUrl)}">Copy link</button></div>
+  </section>
+
   <section class="section" id="reminders">
     <h2>Reminders</h2>
     <p class="hint">Sent to a client's Wallet card after their last visit.</p>
