@@ -182,13 +182,13 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
   <form class="hero" id="create" method="post" action="/shops">
     <div class="hero-copy">
       <h1>The loyalty card that brings clients back.</h1>
-      <p class="lead">It lives on their phone and reminds them when they're due. More repeat visits, for $9.99 a month.</p>
+      <p class="lead">Slow or booked up, you make more. $9.99 a month.</p>
     </div>
 
     <div class="hero-card">
       <div class="preview" aria-hidden="true">${cardFace(sample.shop, sample.card, { every: true })}</div>
       <details class="tweak"${error ? ' open' : ''}>
-      <summary>Change reward, visits or colour</summary>
+      <summary>Change reward, visits or color</summary>
       <div class="opts">
         <label>Reward
           <input name="reward" required maxlength="40" value="${esc(values.reward ?? KINDS[kind].reward)}">
@@ -196,7 +196,7 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
         <label>Visits
           <input name="stamps" type="number" inputmode="numeric" min="3" max="12" required value="${stamps}">
         </label>
-        <div class="label" role="radiogroup" aria-label="Card colour">Colour
+        <div class="label" role="radiogroup" aria-label="Card color">Color
           <div class="swatches">${COLORS.map(([hex, name]) => `
             <label title="${name}"><input type="radio" name="color" value="${hex}"${hex === color ? ' checked' : ''} aria-label="${name}"><span style="background:${hex}"></span></label>`).join('')}
           </div>
@@ -228,9 +228,9 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
   </form>
   <section class="nudge">
     <div class="nudge-copy">
-      <h2>Their phone tells them it's time.</h2>
-      <p>Three weeks after a cut, their lock screen lights up with your name on it. You don't text anyone. You don't chase anyone.</p>
-      <p class="math"><strong>One client coming back once pays for the month.</strong> Every visit after that is yours.</p>
+      <h2>Their phone reminds them to come back.</h2>
+      <p>No texting. No chasing.</p>
+      <p class="math"><strong>One extra visit pays for the month.</strong></p>
     </div>
     <ul class="alerts" aria-hidden="true">
       <li><i style="background:#0b0b0c"></i><div><b>Fade Room</b><span>Time to bring that fade back.</span></div><time>now</time></li>
@@ -239,13 +239,16 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
     </ul>
   </section>
   <ul class="perks">
-    <li><h3>iPhone and Android</h3><p>Apple Wallet on iPhone. A card with notifications on Android.</p></li>
-    <li><h3>Nothing to download</h3><p>Clients scan your QR code and they're in.</p></li>
-    <li><h3>Scan to stamp</h3><p>Your phone camera does the punching.</p></li>
+    <li><h3>Slow day?</h3><p>Tell every client you have open spots. One tap.</p></li>
+    <li><h3>Already busy?</h3><p>Clients bring friends and leave reviews.</p></li>
+    <li><h3>See the money</h3><p>How many came back, and what they spent.</p></li>
+    <li><h3>iPhone and Android</h3><p>Works on both.</p></li>
+    <li><h3>No app</h3><p>Clients scan your QR code.</p></li>
+    <li><h3>Scan to stamp</h3><p>Use your phone camera.</p></li>
   </ul>
 ${DEMO}
   <section class="cta">
-    <h2>Fill your slow days for $9.99 a month.</h2>
+    <h2>More clients. More visits. $9.99 a month.</h2>
     <a class="btn" href="#create">Create my card</a>
   </section>
 </main>
@@ -550,7 +553,7 @@ function kit({ shop, joinUrl, text }) {
 <header class="top"><a class="mark" href="/s/${esc(shop.slug)}">${LOGO}${esc(shop.name)}</a><a href="/s/${esc(shop.slug)}">Back</a></header>
 <main class="page">
   <h1>Your shop kit</h1>
-  <p class="lead">Everything to get clients scanning, made in your colours.</p>
+  <p class="lead">Everything to get clients scanning, made in your colors.</p>
   <section class="section kit">
     <h2>Instagram story</h2>
     <canvas id="story" width="1080" height="1920" aria-label="Instagram story image"></canvas>

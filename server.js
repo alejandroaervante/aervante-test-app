@@ -269,7 +269,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     if (signupCode && b.code !== signupCode) return fail('That invite code is not right.');
     if (!name || !reward) return fail('Enter a business name and a reward.');
     if (!Number.isInteger(stamps) || stamps < 3 || stamps > 12) return fail('Visits needed must be between 3 and 12.');
-    if (!/^#[0-9a-fA-F]{6}$/.test(color)) return fail('Pick a card colour.');
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) return fail('Pick a card color.');
     const details = { name, reward, stamps, color, kind, ref: auth.readSealed(req, 'ref')?.id || '' };
 
     if (googleCfg) {
