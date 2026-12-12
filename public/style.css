@@ -464,3 +464,5 @@ h2.gap { margin-top: 28px; }
 #bday .bday { flex: 1 1 100%; }
 #bday .bday select, #bday .bday input { flex: 1; width: auto; }
 #bday .bday[hidden] { display: none; }
+
+.hero .free { margin-top: 10px; font-size: clamp(1.02rem, 1.6vw, 1.15rem); }

@@ -333,7 +333,7 @@ test('paywall: a shop works only while its subscription is paid', async (t) => {
   const mallory = await signIn('mallory', await get('/auth/google'));
 
   // A new shop is free for 30 days with no card, and says how long is left.
-  assert.match(await (await get('/')).text(), /Free for 30 days, no card needed/);
+  assert.match(await (await get('/')).text(), /Free for 30 days. No card needed/);
   assert.match(await (await get('/s/fade-room', [alice])).text(), /Free trial: 30 days left/);
   assert.strictEqual((await get('/api/s/fade-room/clients', [alice])).status, 200);
   assert.strictEqual((await get('/j/fade-room')).status, 200);
@@ -638,7 +638,7 @@ test('without a Stripe key every shop is free', async (t) => {
   const { slug, act } = await setupShop(url);
   assert.strictEqual((await act('stamp')).status, 200);
   assert.strictEqual((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: '{}' })).status, 400);
-  assert.doesNotMatch(await (await fetch(url)).text(), /Free for 30 days/);
+  assert.match(await (await fetch(url)).text(), /Free for 30 days/);
   assert.strictEqual((await fetch(`${url}/s/${slug}/billing/checkout`, { method: 'POST', redirect: 'manual' })).status, 403);
 });
 

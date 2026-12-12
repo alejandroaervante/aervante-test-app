@@ -177,12 +177,13 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
     card: { name: 'Alex', stamps: 3 },
   };
   return layout('Stampcard: the loyalty card that brings clients back', `
-<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signedIn ? '<a href="/dashboard">My dashboard</a>' : google ? '<a href="/auth/google">Sign in</a>' : '<a href="#create">Create my card</a>'}</header>
+<header class="top"><a class="mark" href="/">${LOGO}Stampcard</a>${signedIn ? '<a href="/dashboard">My dashboard</a>' : google ? '<a href="/auth/google">Sign in</a>' : '<a href="#create">Start free</a>'}</header>
 <main class="home">
   <form class="hero" id="create" method="post" action="/shops">
     <div class="hero-copy">
       <h1>The loyalty card that brings clients back.</h1>
-      <p class="lead">Slow or booked up, you make more. $9.99 a month.</p>
+      <p class="lead">Slow or booked up, you make more.</p>
+      <p class="free"><strong>Free for ${trialDays || 30} days.</strong> No card needed. Then $9.99 a month.</p>
     </div>
 
     <div class="hero-card">
@@ -220,8 +221,8 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
       ${needsCode ? `<label>Invite code
         <input name="code" required autocomplete="off">
       </label>` : ''}
-      ${google && !signedIn ? `<button type="submit" class="google">${GOOGLE_G}Continue with Google</button>` : '<button type="submit">Create card</button>'}
-      ${price ? `<p class="hint price">Free for ${trialDays} days, no card needed. Then ${esc(price)}.</p>` : ''}
+      ${google && !signedIn ? `<button type="submit" class="google">${GOOGLE_G}Continue with Google</button>` : '<button type="submit">Start free</button>'}
+      <p class="hint price">Free for ${trialDays || 30} days. No card needed.</p>
       <button type="submit" class="linklike trydemo" formaction="/demo" formnovalidate>Or try a demo card first</button>
       <p class="hint agree">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
     </div>
@@ -248,8 +249,8 @@ function home({ error, values = {}, needsCode, google = false, price = '', trial
   </ul>
 ${DEMO}
   <section class="cta">
-    <h2>More clients. More visits. $9.99 a month.</h2>
-    <a class="btn" href="#create">Create my card</a>
+    <h2>Try it free for ${trialDays || 30} days.</h2>
+    <a class="btn" href="#create">Start free</a>
   </section>
 </main>
 ${foot}`, { scripts: `<script src="/home.js?v=${V}"></script>` });
