@@ -534,6 +534,73 @@ test('growth: review ask, friend bonus, open spots, win-back and the money repor
   assert.match(won.bonus, /Welcome-back bonus/);
 });
 
+test('extras: birthday bonus, double-stamp day, slipping-away nudges and the shop kit', async (t) => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const sent = [];
+  const googleExchange = async (cfg, code) => ({ sub: `sub-${code}`, email: `${code}@example.com`, name: code });
+  const env = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', VAPID_PUBLIC: 'pub', VAPID_PRIVATE: 'priv', BASE_URL: 'https://cards.example.com' };
+  const app = createApp({ dbFile: ':memory:', env, googleExchange, webPush: async (sub, payload) => sent.push(JSON.parse(payload).body) });
+  const db = app.locals.db;
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const cookiesOf = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+  const get = (path, cookies = []) => fetch(`${url}${path}`, { redirect: 'manual', headers: { Cookie: cookies.join('; ') } });
+  const post = (path, cookies = [], data = {}) => fetch(`${url}${path}`, { ...form(data), headers: { ...form(data).headers, Cookie: cookies.join('; ') } });
+  const json = (path, body, cookies = []) => fetch(`${url}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookies.join('; ') }, body: JSON.stringify(body) });
+  const made = await fetch(`${url}/shops`, form({ name: 'Fade Room', reward: 'Free cut', stamps: 8, color: '#0b0b0c', kind: 'barber' }));
+  const to = new URL(made.headers.get('location'));
+  const back = await get(`/auth/google/callback?code=alice&state=${to.searchParams.get('state')}`, cookiesOf(made));
+  const alice = [cookiesOf(back).find((c) => c.startsWith('owner='))];
+  const marcus = (await post('/j/fade-room', [], { name: 'Marcus', phone: '3055550101' })).headers.get('location').split('/').pop();
+  const stamp = () => json('/api/s/fade-room/stamp', { card: marcus }, alice).then((r) => r.json());
+  await json(`/api/cards/${marcus}/push`, { endpoint: 'https://push.example/m', keys: { p256dh: 'k', auth: 'a' } });
+
+  // Birthday: saved as month and day, greeted on the day after 9am, bonus stamp that week.
+  assert.strictEqual((await json(`/api/cards/${marcus}/birthday`, { month: 2, day: 31 })).status, 400);
+  assert.deepStrictEqual(await (await json(`/api/cards/${marcus}/birthday`, { month: 7, day: 4 })).json(), { birthday: '07-04' });
+  assert.strictEqual(app.locals.sendBirthdays(Date.parse('2027-07-03T18:00:00Z')), 0);
+  assert.strictEqual(app.locals.sendBirthdays(Date.parse('2027-07-04T10:00:00Z')), 0, 'too early in New York');
+  assert.strictEqual(app.locals.sendBirthdays(Date.parse('2027-07-04T15:00:00Z')), 1);
+  assert.strictEqual(app.locals.sendBirthdays(Date.parse('2027-07-04T16:00:00Z')), 0, 'once a year');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.match(sent.splice(0)[0], /Happy birthday from Fade Room/);
+  db.prepare('UPDATE cards SET bday_at = ? WHERE id = ?').run(Date.now() - 1000, marcus);
+  const first = await stamp();
+  assert.strictEqual(first.card.stamps, 2);
+  assert.match(first.bonus, /Birthday bonus/);
+  assert.strictEqual((await stamp()).card.stamps, 3);
+
+  // Double-stamp day: today counts twice, and the card says so.
+  const today = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' });
+  const dow = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].indexOf(today);
+  await post('/s/fade-room/grow', alice, { review: '', price: '40', double: String(dow), tz: 'America/New_York' });
+  const doubled = await stamp();
+  assert.strictEqual(doubled.card.stamps, 5);
+  assert.match(doubled.bonus, /Double stamp day/);
+  assert.match(await (await get(`/c/${marcus}`)).text(), new RegExp(`Double stamps every ${today}`));
+  await post('/s/fade-room/grow', alice, { review: '', price: '40', double: '', tz: 'Not/AZone' });
+  assert.strictEqual(db.prepare("SELECT tz FROM shops WHERE slug = 'fade-room'").get().tz, 'America/New_York');
+
+  // Slipping away: an overdue regular shows up, and can be nudged once.
+  db.prepare('UPDATE cards SET last_visit_at = ? WHERE id = ?').run(Date.now() - 40 * DAY, marcus);
+  const seen = await (await get('/api/s/fade-room/insights', alice)).json();
+  assert.strictEqual(seen.top[0].name, 'Marcus');
+  assert.strictEqual(seen.slipping[0].reachable, true);
+  await new Promise((r) => setTimeout(r, 20));
+  sent.length = 0;
+  assert.strictEqual((await json('/api/s/fade-room/nudge', { card: marcus }, alice)).status, 200);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual(sent.splice(0), ['We miss you at Fade Room. Come see us this week.']);
+  assert.strictEqual((await json('/api/s/fade-room/nudge', { card: marcus }, alice)).status, 429);
+
+  // The bill line and the kit.
+  await stamp();
+  assert.match(await (await get('/s/fade-room', alice)).text(), /about <b>\$40<\/b>\.<\/p><p class="paid">You pay \$9\.99 a month\./);
+  assert.match(await (await get('/s/fade-room/kit', alice)).text(), /Instagram story/);
+  assert.match(await (await get('/s/fade-room/stickers', alice)).text(), /Scan for your loyalty card/);
+  assert.strictEqual((await get('/s/fade-room/qr.png')).headers.get('content-type'), 'image/png');
+});
+
 test('referring a shop: the sender gets a free month when the new shop pays', async (t) => {
   const realStripe = require('../src/stripe');
   const googleExchange = async (cfg, code) => ({ sub: `sub-${code}`, email: `${code}@example.com`, name: code });

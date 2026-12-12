@@ -85,6 +85,12 @@ function openDb(file) {
   if (!shopColumns.includes('ref_rewarded')) db.exec('ALTER TABLE shops ADD COLUMN ref_rewarded INTEGER NOT NULL DEFAULT 0');
   if (!shopColumns.includes('last_blast_at')) db.exec('ALTER TABLE shops ADD COLUMN last_blast_at INTEGER');
   const cardColumns = db.prepare('PRAGMA table_info(cards)').all().map((c) => c.name);
+  // Extras: birthdays, a double-stamp day (0 = Sunday) in the shop's own time zone, and owner nudges.
+  if (!shopColumns.includes('double_day')) db.exec('ALTER TABLE shops ADD COLUMN double_day INTEGER');
+  if (!shopColumns.includes('tz')) db.exec("ALTER TABLE shops ADD COLUMN tz TEXT NOT NULL DEFAULT 'America/New_York'");
+  if (!cardColumns.includes('birthday')) db.exec('ALTER TABLE cards ADD COLUMN birthday TEXT');
+  if (!cardColumns.includes('bday_at')) db.exec('ALTER TABLE cards ADD COLUMN bday_at INTEGER');
+  if (!cardColumns.includes('nudged_at')) db.exec('ALTER TABLE cards ADD COLUMN nudged_at INTEGER');
   if (!cardColumns.includes('winback_at')) db.exec('ALTER TABLE cards ADD COLUMN winback_at INTEGER');
   if (!cardColumns.includes('referred_by')) db.exec('ALTER TABLE cards ADD COLUMN referred_by TEXT');
   if (!cardColumns.includes('friend_done')) db.exec('ALTER TABLE cards ADD COLUMN friend_done INTEGER NOT NULL DEFAULT 0');

@@ -434,3 +434,33 @@ select {
 .refer { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .refer div { flex: 1; display: grid; }
 .refer button { width: auto; height: 42px; padding: 0 16px; }
+
+/* Extras */
+.double { margin-top: 10px; font-size: .85rem; font-weight: 600; color: var(--accent); }
+.bday { display: flex; gap: 8px; flex: none; }
+.bday select, .bday input { width: 84px; height: 44px; padding: 0 10px; }
+.bday input { width: 64px; }
+.ask:has(.bday:not([hidden])) { flex-wrap: wrap; }
+.report .paid { font-size: 1rem; font-weight: 500; opacity: .75; margin: -2px 0 8px; }
+h2.gap { margin-top: 28px; }
+#insights .clients { margin-top: 10px; }
+.clients li .done { flex: none; color: var(--muted); font-size: .8rem; max-width: 120px; text-align: right; }
+.clients li a.btn { width: auto; height: 40px; padding: 0 16px; flex: none; display: inline-grid; place-items: center; }
+.kit canvas { display: block; width: min(260px, 70%); height: auto; margin: 14px auto; border-radius: 18px; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
+.kit textarea { width: 100%; resize: none; }
+.stickers { max-width: 8.5in; margin: 0 auto; padding: 24px; text-align: center; }
+.stickers > button { width: auto; background: #0a0a0a; color: #fff; border-color: #0a0a0a; }
+.sheet-grid { display: grid; grid-template-columns: repeat(2, 3.2in); gap: .3in; justify-content: center; margin-top: 24px; }
+.sticker { width: 3.2in; height: 3.2in; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: .3in; text-align: center; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.sticker strong { font-family: var(--display); font-size: 1.1rem; line-height: 1.1; max-width: 2.2in; }
+.sticker .qr { width: 1.35in; padding: 6px; margin: 2px 0; background: #fff; border-radius: 10px; box-shadow: none; }
+.sticker span { font-size: .8rem; font-weight: 600; }
+.sticker small { font-size: .65rem; opacity: .8; max-width: 2in; }
+@media print { .stickers { padding: 0; } .sheet-grid { margin-top: .3in; } }
+.clients li > .avatar { flex: none; }
+@media screen and (max-width: 720px) { .sheet-grid { grid-template-columns: 3.2in; } }
+#bday { flex-wrap: wrap; }
+#bday > div { flex: 1 1 100%; }
+#bday .bday { flex: 1 1 100%; }
+#bday .bday select, #bday .bday input { flex: 1; width: auto; }
+#bday .bday[hidden] { display: none; }

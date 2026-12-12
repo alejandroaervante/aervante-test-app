@@ -135,6 +135,28 @@
     review.hidden = true;
   });
 
+  // Birthday: asked once, then shown back.
+  var bday = document.getElementById('bday');
+  if (bday) {
+    var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    var bform = document.getElementById('bday-form');
+    var bhint = document.getElementById('bday-hint');
+    var showBday = function (value) {
+      if (!value) return;
+      var p = value.split('-');
+      bhint.textContent = MONTHS[Number(p[0]) - 1] + ' ' + Number(p[1]) + '. Expect a bonus stamp that week.';
+      bform.hidden = true;
+    };
+    showBday(bday.dataset.birthday);
+    bform.addEventListener('submit', function (e) {
+      e.preventDefault();
+      fetch('/api/cards/' + CARD.id + '/birthday', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month: Number(bform.month.value), day: Number(bform.day.value) }) })
+        .then(function (r) { return r.json(); })
+        .then(function (data) { if (data.birthday) showBday(data.birthday); else bhint.textContent = data.error || 'Try again.'; })
+        .catch(function () {});
+    });
+  }
+
   var share = document.getElementById('share');
   if (share) share.addEventListener('click', function () {
     var url = location.origin + share.dataset.url;

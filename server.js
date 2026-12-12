@@ -147,6 +147,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     status: wallet.statusText(shop, card),
     reward: shop.reward,
     lastVisit: card.last_visit_at || null,
+    birthday: card.birthday || '',
   });
 
   // Keeps a card saved in Google Wallet in step. "buzz" also sends it as a notification.
@@ -414,6 +415,15 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     }));
   });
 
+  // A client adds their birthday (month and day only) to get a treat that week.
+  app.post('/api/cards/:id/birthday', loadCard, (req, res) => {
+    const m = Number(req.body?.month), d = Number(req.body?.day);
+    if (!Number.isInteger(m) || !Number.isInteger(d) || m < 1 || m > 12 || d < 1 || d > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) return res.status(400).json({ error: 'Pick a month and a day.' });
+    const birthday = `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    db.prepare('UPDATE cards SET birthday = ? WHERE id = ?').run(birthday, req.card.id);
+    res.json({ birthday });
+  });
+
   // A client turns on notifications for their card in this browser.
   app.post('/api/cards/:id/push', loadCard, (req, res) => {
     const sub = req.body || {};
@@ -528,6 +538,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       owner,
       billing: !!billingCfg && !!owner && !!req.shop.stripe_customer,
       report: owner ? report(req.shop) : null,
+      cost: stripe.PRICE_TEXT,
       referUrl: `${baseUrl(req)}/?from=${req.shop.slug}`,
       sent: String(req.query.sent || ''),
       trial: billingCfg && owner && !subscribed(req.shop) ? { days: trialLeft(req.shop), price: stripe.PRICE_TEXT } : null,
@@ -633,7 +644,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     let link = clip(b.review, 300);
     if (link && !/^https:\/\/[^\s"'<>]+$/.test(link)) link = '';
     const price = Number(b.price);
-    db.prepare('UPDATE shops SET review_url = ?, avg_price = ? WHERE id = ?').run(link, Number.isInteger(price) && price > 0 && price < 100000 ? price : null, req.shop.id);
+    const day = b.double === '' || b.double == null ? null : Number(b.double);
+    let tz = clip(b.tz, 60) || req.shop.tz;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { tz = req.shop.tz; }
+    db.prepare('UPDATE shops SET review_url = ?, avg_price = ?, double_day = ?, tz = ? WHERE id = ?').run(link, Number.isInteger(price) && price > 0 && price < 100000 ? price : null, Number.isInteger(day) && day >= 0 && day <= 6 ? day : null, tz, req.shop.id);
     res.redirect(303, `/s/${req.shop.slug}#grow`);
   });
 
@@ -673,6 +687,48 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     }
     return sent;
   }
+
+  // On a client's birthday, after 9 in the morning where the shop is: a message, and a bonus stamp if they come that week.
+  const withBirthday = db.prepare(`SELECT c.* FROM cards c WHERE c.birthday IS NOT NULL AND (c.bday_at IS NULL OR c.bday_at < ?)
+    AND (c.gwallet = 1 OR EXISTS (SELECT 1 FROM devices d WHERE d.serial = c.id) OR EXISTS (SELECT 1 FROM push_subs p WHERE p.card_id = c.id)) LIMIT 5000`);
+  function sendBirthdays(now = Date.now()) {
+    let sent = 0;
+    const shops = new Map();
+    for (const card of withBirthday.all(now - 300 * reminders.DAY)) {
+      if (!shops.has(card.shop_id)) shops.set(card.shop_id, q.shopById.get(card.shop_id));
+      const shop = shops.get(card.shop_id);
+      const local = localNow(shop, now);
+      if (local.md !== card.birthday || local.hour < 9 || !paid(shop)) continue;
+      db.prepare('UPDATE cards SET bday_at = ? WHERE id = ?').run(now, card.id);
+      sendToCard(null, shop, card, `Happy birthday from ${shop.name}. Come in this week for a bonus stamp.`, now);
+      sent++;
+    }
+    return sent;
+  }
+
+  // Regulars and clients slipping away, for the owner's Clients tab.
+  app.get('/api/s/:slug/insights', loadShop, requireStaff, (req, res) => {
+    const now = Date.now();
+    const gap = (reminders.daysFor(req.shop) || 30) * 1.5 * reminders.DAY;
+    const can = `(c.gwallet = 1 OR EXISTS (SELECT 1 FROM devices d WHERE d.serial = c.id) OR EXISTS (SELECT 1 FROM push_subs p WHERE p.card_id = c.id)) AS reachable`;
+    const top = db.prepare(`SELECT c.id, c.name, c.phone, c.visits, c.last_visit_at AS last FROM cards c WHERE c.shop_id = ? AND c.visits > 0 ORDER BY c.visits DESC, c.last_visit_at DESC LIMIT 10`).all(req.shop.id);
+    const slipping = db.prepare(`SELECT c.id, c.name, c.phone, c.visits, c.last_visit_at AS last, c.nudged_at AS nudged, ${can} FROM cards c
+      WHERE c.shop_id = ? AND c.visits >= 2 AND c.last_visit_at < ? ORDER BY c.visits DESC LIMIT 10`).all(req.shop.id, now - gap)
+      .map((c) => ({ ...c, reachable: !!c.reachable, nudged: !!c.nudged && now - c.nudged < 14 * reminders.DAY }));
+    res.json({ top, slipping, price: reminders.priceFor(req.shop) });
+  });
+
+  // One "we miss you" message to one client, at most every two weeks.
+  app.post('/api/s/:slug/nudge', loadShop, requireStaff, (req, res) => {
+    const card = cardFromBody(req);
+    const now = Date.now();
+    if (!card) return res.status(404).json({ error: 'Client not found.' });
+    if (card.nudged_at && now - card.nudged_at < 14 * reminders.DAY) return res.status(429).json({ error: 'Already nudged in the last two weeks.' });
+    if (!reachable.all(req.shop.id).some((c) => c.id === card.id)) return res.status(409).json({ error: 'This client has not turned on notifications.' });
+    db.prepare('UPDATE cards SET nudged_at = ?, reminded_at = ? WHERE id = ?').run(now, now, card.id);
+    sendToCard(req, req.shop, card, `We miss you at ${req.shop.name}. Come see us this week.`, now);
+    res.json({ ok: true });
+  });
 
   // The last 30 days in money: visits that followed a reminder, at the shop's usual price.
   const report = (shop, now = Date.now()) => {
@@ -767,6 +823,19 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     res.send(views.poster({ shop: req.shop, joinUrl, qrSvg: await qrSvg(joinUrl) }));
   });
 
+  // The shop kit: a counter sign, mirror stickers and an Instagram story image, all with the shop's own QR code.
+  app.get('/s/:slug/kit', loadShop, requireStaff, (req, res) => {
+    const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
+    res.send(views.kit({ shop: req.shop, joinUrl, text: wallet.textColor(req.shop.color) }));
+  });
+  app.get('/s/:slug/stickers', loadShop, requireStaff, async (req, res) => {
+    const joinUrl = `${baseUrl(req)}/j/${req.shop.slug}`;
+    res.send(views.stickers({ shop: req.shop, qrSvg: await qrSvg(joinUrl), text: wallet.textColor(req.shop.color) }));
+  });
+  app.get('/s/:slug/qr.png', loadShop, async (req, res) => {
+    res.type('png').send(await QRCode.toBuffer(`${baseUrl(req)}/j/${req.shop.slug}`, { margin: 1, width: 720, errorCorrectionLevel: 'M' }));
+  });
+
   app.get('/api/s/:slug/clients', loadShop, requireStaff, (req, res) => {
     const term = `%${String(req.query.q || '').trim().replace(/[\\%_]/g, '\\$&')}%`;
     res.json({ clients: q.searchCards.all(req.shop.id, term, term), stats: q.stats.get(req.shop.id) });
@@ -795,6 +864,15 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
     },
   };
 
+  // The date, weekday and hour where the shop is.
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function localNow(shop, now) {
+    let parts;
+    const read = (timeZone) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now)).map((p) => [p.type, p.value]));
+    try { parts = read(shop.tz); } catch { parts = read('America/New_York'); }
+    return { md: `${parts.month}-${parts.day}`, dow: DAYS.indexOf(parts.weekday), hour: Number(parts.hour) };
+  }
+
   // What a stamp can bring with it: a count for the money report, and bonus stamps.
   function stampExtras(req, shop, card, change, now) {
     const notes = [];
@@ -806,6 +884,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
       q.logEvent.run(card.id, 'return', now, req.actor.by);
       change.stamps = cap(change.stamps + 1);
       notes.push('Welcome-back bonus stamp added');
+    }
+    if (Number.isInteger(shop.double_day) && localNow(shop, now).dow === shop.double_day) {
+      change.stamps = cap(change.stamps + 1);
+      notes.push('Double stamp day');
+    }
+    if (card.bday_at && card.bday_at > since && now - card.bday_at <= 7 * reminders.DAY) {
+      change.stamps = cap(change.stamps + 1);
+      notes.push('Birthday bonus stamp added');
     }
     if (card.referred_by && !card.friend_done) {
       db.prepare('UPDATE cards SET friend_done = 1 WHERE id = ?').run(card.id);
@@ -909,6 +995,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'data'
   app.locals.db = db;
   app.locals.sendReminders = sendReminders;
   app.locals.sendWinbacks = sendWinbacks;
+  app.locals.sendBirthdays = sendBirthdays;
   app.locals.walletEnabled = !!walletCfg;
   app.locals.googleEnabled = !!googleCfg;
   app.locals.billingEnabled = !!billingCfg;
@@ -919,7 +1006,7 @@ if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const app = createApp();
   // Reminders go out at about the time of day the client last came in.
-  setInterval(() => { try { app.locals.sendReminders(); app.locals.sendWinbacks(); } catch (err) { console.error(err); } }, 10 * 60 * 1000).unref();
+  setInterval(() => { try { app.locals.sendReminders(); app.locals.sendWinbacks(); app.locals.sendBirthdays(); } catch (err) { console.error(err); } }, 10 * 60 * 1000).unref();
   app.listen(port, () => {
     console.log(`Stampcard running on http://localhost:${port}`);
     console.log(app.locals.googleEnabled ? 'Google sign-in: on' : 'Google sign-in: not configured (shops use a staff PIN), see README');

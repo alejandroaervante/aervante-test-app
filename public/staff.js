@@ -270,6 +270,52 @@
       }).catch(function () {});
   }
 
+  // ---- Regulars and clients slipping away ----
+
+  function days(at) { return Math.max(1, Math.round((Date.now() - at) / 86400000)); }
+  function person(c, note) {
+    var li = el('li');
+    li.append(el('span', (c.name || '?').trim().charAt(0).toUpperCase(), 'avatar'));
+    var info = el('span', c.name);
+    info.append(el('small', note));
+    li.append(info);
+    return li;
+  }
+  function loadInsights() {
+    var box = document.getElementById('insights');
+    if (!box) return;
+    fetch('/api/s/' + shop.slug + '/insights').then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      if (!data || !data.top.length) return;
+      box.hidden = false;
+      document.getElementById('clients-title').hidden = true;
+      var slip = document.getElementById('slipping');
+      slip.replaceChildren.apply(slip, data.slipping.length ? data.slipping.map(function (c) {
+        var li = person(c, c.visits + ' visits · last seen ' + days(c.last) + ' days ago');
+        if (c.nudged) li.append(el('small', 'Nudged', 'done'));
+        else if (c.reachable) {
+          var go = button('Nudge', 'secondary', function () {
+            go.disabled = true;
+            api('nudge', c.id).then(function () { go.replaceWith(el('small', 'Sent', 'done')); }).catch(function (err) { go.replaceWith(el('small', err.message, 'done')); });
+          });
+          li.append(go);
+        } else {
+          var text = el('a', 'Text', 'btn secondary');
+          text.href = smsHref(c.phone, c.name + ', we miss you at ' + shop.name + '. Come see us this week.');
+          li.append(text);
+        }
+        return li;
+      }) : [el('li', 'Nobody is overdue. Nice.', 'hint')]);
+      var top = document.getElementById('top');
+      top.replaceChildren.apply(top, data.top.map(function (c, i) {
+        return person(c, '#' + (i + 1) + ' · ' + c.visits + ' visits · about $' + (c.visits * data.price).toLocaleString('en-US'));
+      }));
+    }).catch(function () {});
+  }
+  loadInsights();
+
+  var tz = document.getElementById('tz');
+  if (tz) { try { tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || tz.value; } catch (e) {} }
+
   // ---- Tabs ----
 
   var page = document.getElementById('staff');

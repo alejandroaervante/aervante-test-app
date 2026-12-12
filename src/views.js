@@ -65,6 +65,8 @@ const kindOptions = (chosen) => Object.entries(KINDS).map(([key, k]) => `<option
 const errorBox = (msg) => (msg ? `<p class="error" role="alert">${esc(msg)}</p>` : '');
 // A quiet line on every client page, so other shop owners can find us. It credits the shop that showed them.
 const promo = (shop) => `<p class="promo"><a href="/?from=${esc(shop.slug)}">Get a card like this for your shop</a></p>`;
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const foot = `<footer class="foot"><a class="mark" href="/">${LOGO}Stampcard</a><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>`;
 
 // Two even rows once a single row would get cramped.
@@ -282,6 +284,7 @@ function card({ shop, card: c, qrSvg, walletEnabled, demo = false, pushKey = '',
     <div class="progress-top"><strong class="status" id="status" aria-live="polite">${esc(statusText(shop, c))}</strong><span id="count2">${c.stamps} of ${shop.stamps_required}</span></div>
     <div class="bar"><i id="bar" style="width:${Math.min(100, Math.round((c.stamps / shop.stamps_required) * 100))}%"></i></div>
     <p class="hint progress-foot"><span>Reward: ${esc(shop.reward)}</span><span id="last"></span></p>
+    ${Number.isInteger(shop.double_day) ? `<p class="double">Double stamps every ${WEEKDAYS[shop.double_day]}</p>` : ''}
   </section>
   ${walletEnabled ? `<a class="wallet-badge" id="wallet" href="/c/${esc(c.id)}/pass.pkpass" hidden><img src="/add-to-apple-wallet.svg" alt="Add to Apple Wallet" width="178" height="55"></a>` : ''}
   ${googleWallet ? `<a class="btn gwallet" id="gwallet" href="/c/${esc(c.id)}/google" hidden>Add to Google Wallet</a>` : ''}
@@ -292,6 +295,8 @@ function card({ shop, card: c, qrSvg, walletEnabled, demo = false, pushKey = '',
   </section>
   ${demo ? '<a class="btn stack" href="/#create">Create my own card</a>' : `
   ${shop.review_url ? `<section class="panel ask" id="review" hidden><div><h2>Enjoying ${esc(shop.name)}?</h2><p class="hint">A quick review helps a lot.</p></div><a class="btn" id="review-go" href="${esc(shop.review_url)}" target="_blank" rel="noopener noreferrer">Leave a review</a></section>` : ''}
+  <section class="panel ask" id="bday" data-birthday="${esc(c.birthday || '')}"><div><h2>Your birthday</h2><p class="hint" id="bday-hint">Add it for a birthday bonus stamp.</p></div>
+    <form id="bday-form" class="bday"><select name="month" aria-label="Month" required><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${i + 1}">${m.slice(0, 3)}</option>`).join('')}</select><input name="day" type="number" inputmode="numeric" min="1" max="31" placeholder="Day" aria-label="Day" required><button type="submit" class="secondary">Save</button></form></section>
   <section class="panel ask"><div><h2>Bring a friend</h2><p class="hint">You both get a bonus stamp on their first visit.</p></div><button type="button" class="secondary" id="share" data-url="/j/${esc(shop.slug)}?friend=${esc(c.id)}" data-text="${esc(`Get a ${shop.name} loyalty card. ${shop.reward} after ${shop.stamps_required} visits.`)}">Share</button></section>
   ${promo(shop)}`}
   <div class="cheer" id="cheer" role="status" hidden><div class="cheer-box"><div class="seal"></div><strong id="cheer-title"></strong><span id="cheer-sub"></span></div></div>
@@ -319,7 +324,7 @@ function staffLogin({ shop, error, google = false, hasPin = true }) {
 ${foot}`);
 }
 
-function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, trial = null, report = null, referUrl = '', sent = '', remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
+function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, billing = false, trial = null, report = null, cost = '', referUrl = '', sent = '', remind = { days: 0, sample: '' }, shopCount = 0, hasPin = true, team = [], actingAs = '' }) {
   return layout(`${shop.name} scanner`, `
 <header class="top"><span class="mark">${LOGO}${esc(shop.name)}</span>${owner ? signOut : `<a href="/s/${esc(shop.slug)}/poster">QR poster</a>`}</header>
 <main class="page staffpage" id="staff" data-tab="scan">
@@ -333,7 +338,7 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
   <p class="hint center" id="scan-hint"></p>
 
   ${report ? `<section class="report"><small>Last 30 days</small>${report.back
-    ? `<p>Stampcard brought back <b>${report.back}</b> ${report.back === 1 ? 'client' : 'clients'}, about <b>$${report.money.toLocaleString('en-US')}</b>.</p>`
+    ? `<p>Stampcard brought back <b>${report.back}</b> ${report.back === 1 ? 'client' : 'clients'}, about <b>$${report.money.toLocaleString('en-US')}</b>.</p><p class="paid">You pay ${esc(cost)}.</p>`
     : '<p>Clients who come back after a reminder show up here.</p>'}<span>${report.visits} ${report.visits === 1 ? 'visit' : 'visits'} stamped · $${report.price} a visit</span></section>` : ''}
   <div class="figures">
     <span><b id="stat-members">${stats.members}</b>Members</span>
@@ -350,14 +355,22 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
     <details class="joincode"${stats.members === 0 ? ' open' : ''}>
       <summary>Show QR code</summary>
       <div class="qr">${joinQr}</div>
-      <p class="hint"><a href="/s/${esc(shop.slug)}/poster">Print as a poster</a></p>
+      <p class="hint"><a href="/s/${esc(shop.slug)}/kit">Open your shop kit: sign, stickers, Instagram story</a></p>
     </details>
   </section>
 
   </div>
 
   <section class="section" data-pane="clients">
-    <h2>Clients</h2>
+    <div id="insights" hidden>
+      <h2>Slipping away</h2>
+      <p class="hint">Regulars who are overdue. One tap sends "We miss you."</p>
+      <ul id="slipping" class="clients"></ul>
+      <h2 class="gap">Your regulars</h2>
+      <ul id="top" class="clients"></ul>
+      <h2 class="gap">Everyone</h2>
+    </div>
+    <h2 id="clients-title">Clients</h2>
     <input id="search" type="search" placeholder="Search by name or number" autocomplete="off" aria-label="Search clients">
     <ul id="clients" class="clients"></ul>
   </section>
@@ -384,6 +397,10 @@ function staff({ shop, stats, joinUrl, joinQr, walletEnabled, owner = null, bill
       <label class="wide">Average price of a visit, in dollars
         <input name="price" type="number" inputmode="numeric" min="1" max="99999" placeholder="${report ? report.price : ''}" value="${shop.avg_price ? esc(shop.avg_price) : ''}">
       </label>
+      <label class="wide">Double-stamp day, to fill your slowest day
+        <select name="double"><option value="">Off</option>${WEEKDAYS.map((d, i) => `<option value="${i}"${shop.double_day === i ? ' selected' : ''}>${d}</option>`).join('')}</select>
+      </label>
+      <input type="hidden" name="tz" id="tz" value="${esc(shop.tz)}">
       <button type="submit" class="secondary wide">Save</button>
     </form>
     <p class="hint">Clients are asked for a review after their second visit. The price is used for your money report.</p>
@@ -527,8 +544,42 @@ function poster({ shop, qrSvg, joinUrl }) {
 </main>`, { bodyClass: 'poster-page', scripts: `<script src="/poster.js?v=${V}"></script>` });
 }
 
+function kit({ shop, joinUrl, text }) {
+  const caption = `Get your ${shop.name} loyalty card. ${shop.reward} after ${shop.stamps_required} visits. ${joinUrl.replace(/^https?:\/\//, '')}`;
+  return layout(`${shop.name} shop kit`, `
+<header class="top"><a class="mark" href="/s/${esc(shop.slug)}">${LOGO}${esc(shop.name)}</a><a href="/s/${esc(shop.slug)}">Back</a></header>
+<main class="page">
+  <h1>Your shop kit</h1>
+  <p class="lead">Everything to get clients scanning, made in your colours.</p>
+  <section class="section kit">
+    <h2>Instagram story</h2>
+    <canvas id="story" width="1080" height="1920" aria-label="Instagram story image"></canvas>
+    <button type="button" id="story-save">Download image</button>
+    <label class="stack">Caption
+      <textarea id="caption" rows="3" readonly>${esc(caption)}</textarea>
+    </label>
+    <button type="button" class="secondary" id="caption-copy">Copy caption</button>
+  </section>
+  <section class="section kit">
+    <h2>Print</h2>
+    <a class="btn secondary stack" href="/s/${esc(shop.slug)}/poster">Counter sign</a>
+    <a class="btn secondary stack" href="/s/${esc(shop.slug)}/stickers">Mirror stickers, six to a page</a>
+  </section>
+</main>`, { scripts: `<script src="/kit.js?v=${V}" data-kit="${esc(JSON.stringify({ name: shop.name, line: `${shop.reward} after ${shop.stamps_required} visits`, color: shop.color, text, qr: `/s/${shop.slug}/qr.png`, url: joinUrl.replace(/^https?:\/\//, ''), file: `${shop.slug}-story.png` }))}"></script>` });
+}
+
+function stickers({ shop, qrSvg, text }) {
+  const one = `<div class="sticker" style="background:${esc(shop.color)};color:${text}"><strong>${esc(shop.name)}</strong><div class="qr">${qrSvg}</div><span>Scan for your loyalty card</span><small>${esc(shop.reward)} after ${shop.stamps_required} visits</small></div>`;
+  return layout(`${shop.name} stickers`, `
+<main class="stickers">
+  <button type="button" class="no-print" id="print">Print stickers</button>
+  <p class="hint no-print">Print on sticker paper, or on plain paper and tape them up.</p>
+  <div class="sheet-grid">${one.repeat(6)}</div>
+</main>`, { bodyClass: 'poster-page', scripts: `<script src="/poster.js?v=${V}"></script>` });
+}
+
 function message(title, text) {
   return layout(title, `<main class="page"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p><p class="stack"><a href="/">Back to start</a></p></main>`);
 }
 
-module.exports = { legal, home, join, card, staffLogin, staff, dashboard, paywall, teamLink, poster, message };
+module.exports = { legal, home, join, card, staffLogin, staff, dashboard, paywall, teamLink, poster, kit, stickers, message };
